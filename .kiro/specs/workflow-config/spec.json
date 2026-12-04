@@ -1,0 +1,22 @@
+{
+  "feature_name": "workflow-config",
+  "created_at": "2026-12-04T12:02:59Z",
+  "updated_at": "2026-12-04T12:10:51Z",
+  "language": "ja",
+  "phase": "tasks-generated",
+  "approvals": {
+    "requirements": {
+      "generated": true,
+      "approved": true
+    },
+    "design": {
+      "generated": true,
+      "approved": true
+    },
+    "tasks": {
+      "generated": true,
+      "approved": true
+    }
+  },
+  "ready_for_implementation": false
+}

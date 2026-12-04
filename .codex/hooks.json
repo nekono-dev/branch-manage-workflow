@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/cc-sdd-bootstrap/install-cc-sdd.mjs\" session-start --tool codex",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/run-cc-sdd.mjs\" install-cc-sdd session-start --tool codex",
             "timeout": 30
           }
         ]
@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/cc-sdd-bootstrap/kiro-gate.mjs\" session-start --tool codex",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/run-cc-sdd.mjs\" kiro-gate session-start --tool codex",
             "timeout": 10
           }
         ]
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/cc-sdd-bootstrap/freshness.mjs\" session-start --tool codex",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/run-cc-sdd.mjs\" freshness session-start --tool codex",
             "timeout": 10
           }
         ]
@@ -34,7 +34,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/cc-sdd-bootstrap/install-cc-sdd.mjs\" user-prompt-submit --tool codex",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/run-cc-sdd.mjs\" install-cc-sdd user-prompt-submit --tool codex",
             "timeout": 600
           }
         ]
@@ -43,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/cc-sdd-bootstrap/kiro-gate.mjs\" user-prompt-submit --tool codex",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/run-cc-sdd.mjs\" kiro-gate user-prompt-submit --tool codex",
             "timeout": 10
           }
         ]
@@ -54,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/cc-sdd-bootstrap/kiro-gate.mjs\" pre-tool-use --tool codex",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/run-cc-sdd.mjs\" kiro-gate pre-tool-use --tool codex",
             "timeout": 10
           }
         ]
@@ -65,7 +65,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/cc-sdd-bootstrap/kiro-gate.mjs\" post-tool-use --tool codex",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/run-cc-sdd.mjs\" kiro-gate post-tool-use --tool codex",
             "timeout": 10
           }
         ]
@@ -76,7 +76,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/cc-sdd-bootstrap/kiro-gate.mjs\" stop --tool codex",
+            "command": "node \"$(git rev-parse --show-toplevel)/.agent-hooks/run-cc-sdd.mjs\" kiro-gate stop --tool codex",
             "timeout": 10
           }
         ]

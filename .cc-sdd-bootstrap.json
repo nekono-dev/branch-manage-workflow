@@ -5,6 +5,6 @@
     "lang": "ja"
   },
   "codex": {
-    "trustHooks": true
+    "trustHooks": false
   }
 }
