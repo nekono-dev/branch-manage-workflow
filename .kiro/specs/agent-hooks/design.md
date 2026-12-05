@@ -152,9 +152,9 @@ node <toolRoot>/bin/agent-worktree.mjs <claude|codex> resume --pr <number-or-url
 | Claude Code `PreToolUse`、matcher `^Bash$` | `node <toolRoot>/bin/agent-pre-tool-use.mjs claude` |
 | Codex `PreToolUse`、matcher `^Bash$` | `node <toolRoot>/bin/agent-pre-tool-use.mjs codex` |
 
-- 表の引数と同期イベントの入出力を上流の契約とする。利用者側のエージェントは [登録リファレンスの設計](../local-installation/design.md#フック登録リファレンス) に従い、共有 Git 領域の入口を設定する。その入口がイベント入力を基に実行物を照合した後、表のハンドラーへそのまま標準入力を渡す。
+- 表の引数と同期イベントの入出力を上流の契約とする。利用者側のエージェントは [登録リファレンスの設計](../local-installation/design.md#フック登録リファレンス) に従い、各作業コピーの `.branch-manage-workflow/bin/agent-pre-tool-use.mjs` を表のコマンドとして登録する。実行時の追加の照合や中継スクリプトは設けない。
 - 既存の cc-sdd などとは独立した同期ハンドラーとして動作する。Bash 入力を書き換える第三者フックとの組み合わせは対応範囲外とする。
-- 管理対象 worktree での完了操作は、ローカル導入仕様の共有入口を経由し、作業先にある上流の作業 CLI を使う。結果 JSON、PR の確認と片付け条件は上流の契約に従う。
+- 管理対象 worktree での完了操作は、作業先の `.branch-manage-workflow/bin/worktree-lifecycle.mjs` を直接使う。結果 JSON、PR の確認と片付け条件は上流の契約に従う。
 
 ## テスト戦略
 
