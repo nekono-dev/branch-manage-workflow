@@ -14,7 +14,7 @@ Claude Code と Codex には cc-sdd 導入用のフック設定がある。ブ�
 
 ## アプローチ
 
-共通の判定を各エージェントの `PreToolUse` の入出力に接続する。Claude Code の `WorktreeCreate` は共通 CLI が作成したパスを利用できる。Codex は共通 CLI から worktree 内でセッションを起動する経路を設計する。作業完了はエージェントから共通の完了コマンドを呼び出す。
+共通の判定を各エージェントの `PreToolUse` の入出力に接続する。Claude Code と Codex は共通 CLI から worktree 内で起動する。作業完了はエージェントから共通の完了コマンドを呼び出す。
 
 ## スコープ
 
@@ -32,7 +32,7 @@ Claude Code と Codex には cc-sdd 導入用のフック設定がある。ブ�
 ## 依存と利用先
 
 - 上流は `workflow-config` の設定、`worktree-lifecycle` の共通 CLI、および両エージェントのフックと起動インターフェース。
-- 下流は `local-installation` と、Claude Code または Codex を利用する作業セッション。
+- `local-installation` は公開フック入口とイベント契約を登録リファレンスに記載する。利用者側のエージェントが登録したフックは Claude Code または Codex の作業セッションで使う。
 
 ## 既存仕様との接点
 

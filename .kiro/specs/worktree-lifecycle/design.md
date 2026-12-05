@@ -7,7 +7,7 @@
 ## 責務の確定
 
 - **この仕様が所有する範囲**　CLI 契約、worktree とブランチの状態遷移、無視ファイルの複製・照合、同じ PR の識別および作業保持。
-- **隣接仕様の範囲**　`workflow-config` は設定解決、`local-installation` は実行物の配置・無視登録・エージェントへの登録、`agent-hooks` は起動と出力の受け渡しを扱う。
+- **隣接仕様の範囲**　`workflow-config` は設定解決、`local-installation` は実行物の配置・無視登録・フック登録リファレンス、`agent-hooks` は起動と出力の受け渡しを扱う。
 - **許可する依存関係**　Node.js 標準機能、Git、GitHub CLI、`src/workflow-config/load.mjs` の `loadWorkflowConfig({worktreeRoot})` とファイル名定数。GitHub REST の読み書きは `gh api` に集約する。
 - **再検証の契機**　CLI の引数・結果・終了状態、worktree のルートとツール相対配置、設定の型とファイル名、Git／gh の最低バージョン、PR の同一性規則を変更する場合は、該当する下流の導入・呼び出し契約を再検証する。
 
