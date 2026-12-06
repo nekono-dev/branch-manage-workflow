@@ -85,7 +85,7 @@ flowchart LR
 | クライアント | 設定候補 | 同期 `PreToolUse` のコマンド |
 | --- | --- | --- |
 | Claude Code | `.claude/settings.local.json` またはユーザー設定 | `node "$CLAUDE_PROJECT_DIR/.branch-manage-workflow/bin/agent-pre-tool-use.mjs" claude`（ルートはクライアントが渡す変数で自己解決する） |
-| Codex | `.codex/hooks.json` またはユーザー設定の JSON・インライン TOML | `node "$(git rev-parse --show-toplevel)/.branch-manage-workflow/bin/agent-pre-tool-use.mjs" codex`（プロジェクトルートを渡す変数が実機で確認できれば置き換える。なければ Git で自己解決する） |
+| Codex | `.codex/hooks.json` またはユーザー設定の JSON・インライン TOML | `node "$(git rev-parse --show-toplevel)/.branch-manage-workflow/bin/agent-pre-tool-use.mjs" codex`（Codex 0.172.0 には、プロジェクトルートを渡す専用の変数がないため、Git で自己解決する） |
 
 - 各クライアントの `Bash` を対象に独立した定義を一つ置く。エージェントは既存定義と設定レイヤーを確認し、本連携だけを追記または更新する。登録先には追跡外かつ無視対象のプロジェクト設定、またはリポジトリを限定できるユーザー設定を選ぶ。既存 cc-sdd などの定義は保持する。
 - 利用者による信頼・承認と必要な再起動の後、元の作業コピーと管理対象 worktree で設定の読み込み元と一回の発火を確認する。同じ設定が両方で有効になるレイヤーを使い、コピー済みの設定を作業先で編集しない。対応形式と承認手順は実機で検証したクライアント版に合わせる。 [Claude Code のフック](https://code.claude.com/docs/en/hooks) · [Codex のフック](https://learn.chatgpt.com/docs/hooks)
@@ -93,7 +93,7 @@ flowchart LR
 
 ## 実行入口
 
-- 作業 CLI とフックは、`.branch-manage-workflow/bin/` のスクリプトを直接実行する。作業コピーのルートは、絶対パスを固定せず、各エージェントが実行時に自己解決する。第一候補はクライアントが渡すプロジェクトルートの変数、なければ実行場所から `git rev-parse --show-toplevel` で求める。どの方法を採るかはクライアント別に、実機で確認した版に合わせて登録リファレンスへ記載する。
+- 作業 CLI とフックは、`.branch-manage-workflow/bin/` のスクリプトを直接実行する。作業コピーのルートは、絶対パスを固定せず、各エージェントが実行時に自己解決する。Claude Code はクライアントが渡す `$CLAUDE_PROJECT_DIR`、Codex は実行場所から `git rev-parse --show-toplevel` で求める。Codex 0.172.0 では、`hooks.json` の `command` がシェル（`$SHELL` または `/bin/sh`）を通って実行され、`$(...)` が展開されることを実機で確認した。他の版や定義形式（インライン TOML）は、登録リファレンスの作成時に実機で確認した範囲だけを記載する。
 - 自己解決したルートが元の作業コピーでも管理対象 worktree でも、その作業コピー自身のスクリプトを指すことを実機で確認する。セッションの起点がサブディレクトリでも同じ結果になること、起点の変数が worktree 外を指す起動形を対応外とすることを含める。
 - フックのスクリプトは Git 作業ツリー外、別リポジトリ、対象外ツール、Codex の遠隔実行では何も返さず終了 0 とする。入力や Git 参照の不備で確認できない場合は [フックの拒否形式](../agent-hooks/design.md#実行前フック) で点検を案内する。
 - 実行時にスクリプトの改ざんや差し替えを検出する仕組みは設けない。

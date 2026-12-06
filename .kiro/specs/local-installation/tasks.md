@@ -34,7 +34,7 @@
   - _Requirements: 3.1, 3.2, 3.3, 5.2_
 - [ ] 2.4 フック登録素材を生成する
   - `.branch-manage-workflow/bin/agent-pre-tool-use.mjs` を直接呼ぶ同期 Bash フックの登録案を、Claude Code と Codex それぞれについて用意する。
-  - 追跡済み設定、Codex のインライン形式に対応する。ユーザーレイヤーは指定リポジトリにだけ作用し、空白や非 ASCII を含む作業パスでもイベントの入出力を保持する。実行入口のパスは固定せず、Claude Code は `$CLAUDE_PROJECT_DIR`、Codex はプロジェクトルートの変数が確認できればそれ、なければ `git rev-parse --show-toplevel` で自己解決する。元の作業コピー、管理対象 worktree、サブディレクトリ起点で、自分のスクリプトを指すことを実機で確認する。
+  - 追跡済み設定、Codex のインライン形式に対応する。ユーザーレイヤーは指定リポジトリにだけ作用し、空白や非 ASCII を含む作業パスでもイベントの入出力を保持する。実行入口のパスは固定せず、Claude Code は `$CLAUDE_PROJECT_DIR`、Codex は `git rev-parse --show-toplevel` で自己解決する（0.172.0 の `hooks.json` で動作確認済み。インライン TOML と終了コード 1 の扱いは未確認）。元の作業コピー、管理対象 worktree、サブディレクトリ起点で、自分のスクリプトを指すことを実機で確認する。
   - _Depends: 2.3_
   - _Boundary: 登録素材と実行入口_
   - _Requirements: 2.1, 2.2, 2.3, 3.1, 3.3, 4.1, 5.2_
