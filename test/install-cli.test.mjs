@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const BMW = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/bmw.mjs");
+const install = (repo) => execFileSync("node", [BMW, "install", repo], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+test("install でマニュアルが生成され、再実行で設定の変更が反映される", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const out = install(repo);
+  const manualFile = path.join(repo, ".branch-manage-workflow/BRANCHES.md");
+  assert.match(out, /BRANCHES\.md: generated/);
+  assert.match(readFileSync(manualFile, "utf8"), /`main` \| - \| はい（既定） \| `dev\/\*`/);
+
+  // 設定を変えて更新（再 install）すると、マニュアルも更新される。config.json は上書きされない
+  const cfg = path.join(repo, ".branch-manage-workflow/config.json");
+  writeFileSync(cfg, JSON.stringify({ bases: { develop: { role: "統合", mergesTo: "main", prefix: "dev/" }, main: { prefix: "fix/" } }, defaultBase: "develop" }));
+  install(repo);
+  const m = readFileSync(manualFile, "utf8");
+  assert.match(m, /`develop` \| 統合 \| はい（既定） \| `dev\/\*` \| `main`/);
+  assert.match(m, /`main` \| - \| はい \| `fix\/\*`/);
+  assert.match(readFileSync(cfg, "utf8"), /develop/);
+});
+
+test("設定が不正でも install は止まらず、マニュアル生成だけ skipped になる", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  install(repo);
+  writeFileSync(path.join(repo, ".branch-manage-workflow/config.json"), "{ broken");
+  const out = install(repo);
+  assert.match(out, /BRANCHES\.md: skipped/);
+  assert.ok(existsSync(path.join(repo, ".branch-manage-workflow/bmw.mjs")));
+});

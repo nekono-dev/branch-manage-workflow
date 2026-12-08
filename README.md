@@ -15,6 +15,7 @@ npx -y github:nekono-dev/branch-manage-workflow install
 
 - 導入先を別の場所にする場合は末尾にパスを付ける（`... install <導入先リポジトリ>`）。
 - 更新も同じコマンド。スクリプトとフックを最新にし、`config.json` は上書きしない。
+- 導入・更新のたびに、配備先の `config.json` から運用マニュアルを `.branch-manage-workflow/BRANCHES.md` に生成する（設定が不正な場合はマニュアルの生成だけ skipped になる）。設定を変えたら `install` を再実行すると更新される。別の場所へ出すときは `manual --out <ファイル>` を使う。
 - 版を固定したい場合は `github:nekono-dev/branch-manage-workflow#<タグまたはコミット>` とする。
 - 導入と更新は `npx` で行う。配備先の `.branch-manage-workflow/bmw.mjs` から `install` を実行しても、スクリプトは更新されない。
 
