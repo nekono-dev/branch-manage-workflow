@@ -22,7 +22,6 @@ const gitRoot = () => path.resolve(run("git", ["rev-parse", "--git-common-dir"])
 const wtDir = (name) => path.join(gitRoot(), ".worktree", name);
 const SELF = fileURLToPath(import.meta.url);
 const DIR = ".branch-manage-workflow"; // 導入先リポジトリ内の配備ディレクトリ
-const MANUAL_FILE = "BRANCHES.md"; // install が生成するマニュアルのファイル名（配備ディレクトリ内）
 const SCRIPTS = ["bmw.mjs", "guard.mjs", "install.mjs", "config.mjs", "manual.mjs"];
 
 // 設定は配備ディレクトリ（このスクリプトの隣）の config.json。不正なら理由を出して終了
@@ -213,12 +212,17 @@ function install(target) {
     writeFileSync(cfgFile, JSON.stringify(INITIAL_CONFIG, null, 2) + "\n");
     console.log(`${DIR}/config.json: created (edit bases, defaultBase)`);
   } else console.log(`${DIR}/config.json: kept`);
-  // 配備先の設定からマニュアルを生成する（install と更新のたびに最新にする）
+  // 配備先の設定からマニュアルを生成する（install と更新のたびに最新にする）。出力先は設定の manualFile（既定 docs/BRANCHES.md）
+  let manualFile = "docs/BRANCHES.md";
   try {
-    writeFileSync(path.join(dest, MANUAL_FILE), manual(loadConfig(dest)));
-    console.log(`${DIR}/${MANUAL_FILE}: generated`);
+    const c = loadConfig(dest);
+    manualFile = c.manualFile;
+    const out = path.join(root, manualFile);
+    mkdirSync(path.dirname(out), { recursive: true });
+    writeFileSync(out, manual(c));
+    console.log(`${manualFile}: generated`);
   } catch (e) {
-    console.log(`${DIR}/${MANUAL_FILE}: skipped (${e.message})`);
+    console.log(`${manualFile}: skipped (${e.message})`);
   }
   // worktree でも、どのクライアントでも同じ形で解決できるよう git からルートを引く
   // node が無い環境ではフックが静かに無効化されないよう、終了コード 2（ブロック）で理由を出して止める

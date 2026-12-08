@@ -13,8 +13,8 @@ test("install でマニュアルが生成され、再実行で設定の変更が
   const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
   const out = install(repo);
-  const manualFile = path.join(repo, ".branch-manage-workflow/BRANCHES.md");
-  assert.match(out, /BRANCHES\.md: generated/);
+  const manualFile = path.join(repo, "docs/BRANCHES.md");
+  assert.match(out, /docs\/BRANCHES\.md: generated/);
   assert.match(readFileSync(manualFile, "utf8"), /`main` \| - \| はい（既定） \| `dev\/\*`/);
 
   // 設定を変えて更新（再 install）すると、マニュアルも更新される。config.json は上書きされない
@@ -35,4 +35,17 @@ test("設定が不正でも install は止まらず、マニュアル生成だ�
   const out = install(repo);
   assert.match(out, /BRANCHES\.md: skipped/);
   assert.ok(existsSync(path.join(repo, ".branch-manage-workflow/bmw.mjs")));
+});
+
+test("manualFile で出力先を変えられ、リポジトリ外への出力は拒否される", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  install(repo);
+  const cfg = path.join(repo, ".branch-manage-workflow/config.json");
+  writeFileSync(cfg, JSON.stringify({ bases: ["main"], manualFile: "guide/branches.md" }));
+  assert.match(install(repo), /guide\/branches\.md: generated/);
+  assert.ok(existsSync(path.join(repo, "guide/branches.md")));
+  writeFileSync(cfg, JSON.stringify({ bases: ["main"], manualFile: "../out.md" }));
+  assert.match(install(repo), /skipped \(config: manualFile/);
+  assert.ok(!existsSync(path.join(repo, "../out.md")));
 });
