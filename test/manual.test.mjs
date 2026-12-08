@@ -36,7 +36,7 @@ test("配列形式でも図を作れる（すべて軸）", () => {
 });
 test("マニュアルに表・図・手順が含まれる", () => {
   const m = manual(cfgOf(full));
-  for (const k of ["## 起点ブランチ", "```mermaid", "gitGraph", "start <名前>", "`develop` | 統合 | はい（既定） | `dev/*` | `main`", "`main` | リリース | はい | `fix/*` | -"]) assert.ok(m.includes(k), k);
+  for (const k of ["## 起点ブランチ", "```mermaid", "gitGraph", "start <名前>", "`develop` | 統合 | はい（既定） | `dev/*` | `main`", "`main` | リリース | はい | `fix/*` | -", "作業ブランチ同士の結合は自由"]) assert.ok(m.includes(k), k);
 });
 
 test("図の init は色なし（黒白）の設定になる", () => {

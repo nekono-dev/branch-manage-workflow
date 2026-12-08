@@ -11,15 +11,16 @@ const dirWith = (obj) => {
   return d;
 };
 
-test("ファイルなしは既定値", () => assert.deepEqual(loadConfig(dirWith()), { prefix: "dev/", bases: ["main"], defaultBase: "main", baseInfo: { main: { role: "", mergesTo: null, prefix: "dev/" } } }));
+test("ファイルなしは既定値", () => assert.deepEqual(loadConfig(dirWith()), { bases: ["main"], defaultBase: "main", baseInfo: { main: { role: "", mergesTo: null, prefix: "dev/" } } }));
 test("defaultBase 省略時は bases の先頭", () => assert.equal(loadConfig(dirWith({ bases: ["develop", "main"] })).defaultBase, "develop"));
 test("defaultBase が bases に無いと例外", () => assert.throws(() => loadConfig(dirWith({ bases: ["main"], defaultBase: "x" })), /not in bases/));
 test("bases が空だと例外", () => assert.throws(() => loadConfig(dirWith({ bases: [] })), /bases/));
 test("壊れた JSON は例外", () => assert.throws(() => loadConfig(dirWith("{")), /invalid JSON/));
 
-test("起点ごとの prefix を読み、未指定は共通の prefix", () => {
-  const c = loadConfig(dirWith({ prefix: "dev/", bases: { develop: { mergesTo: "main" }, main: { prefix: "fix/" } } }));
+test("起点ごとの prefix を読み、未指定は既定の dev/", () => {
+  const c = loadConfig(dirWith({ bases: { develop: { mergesTo: "main" }, main: { prefix: "fix/" } } }));
   assert.equal(c.baseInfo.develop.prefix, "dev/");
   assert.equal(c.baseInfo.main.prefix, "fix/");
 });
+test("トップレベルの prefix は廃止（移行を案内する例外）", () => assert.throws(() => loadConfig(dirWith({ prefix: "dev/", bases: ["main"] })), /top-level prefix was removed/));
 test("空の prefix は例外", () => assert.throws(() => loadConfig(dirWith({ bases: { main: { prefix: "" } } })), /prefix/));

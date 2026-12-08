@@ -56,6 +56,15 @@ const allow = [
   ["git checkout dev/x", "main"],
   ["git worktree add ../x dev/x", "main"],
   ["git worktree add -b fix/x ../x main", "dev/y"],
+  // 作業ブランチ同士の結合は止めない（fix/ を dev/ へ、dev/ を fix/ へ）
+  ["git merge fix/x", "dev/y"],
+  ["git merge --no-ff fix/x", "dev/y"],
+  ["git merge dev/y", "fix/x"],
+  ["git cherry-pick abc123", "dev/y"],
+  ["git rebase fix/x", "dev/y"],
+  ["git checkout -b dev/z fix/x", "dev/y"],
+  ["git switch -c dev/z fix/x", "fix/x"],
+  ["git push origin dev/y", "dev/y"],
 ];
 
 for (const [c, b] of deny) test(`deny: ${c} @${b}`, () => assert.ok(judge(c, b, BASES)));

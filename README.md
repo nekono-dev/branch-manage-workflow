@@ -16,7 +16,7 @@ npx -y github:nekono-dev/branch-manage-workflow install
 - 導入先を別の場所にする場合は末尾にパスを付ける（`... install <導入先リポジトリ>`）。
 - 更新も同じコマンド。スクリプトとフックを最新にし、`config.json` は上書きしない。
 - 版を固定したい場合は `github:nekono-dev/branch-manage-workflow#<タグまたはコミット>` とする。
-- ツール本体を開発するときだけ、クローンして `node src/bmw.mjs install <導入先>` でも実行できる。
+- 導入と更新は `npx` で行う。配備先の `.branch-manage-workflow/bmw.mjs` から `install` を実行しても、スクリプトは更新されない。
 
 - `.branch-manage-workflow/` に `bmw.mjs` などを配備し、`.claude/settings.json` と `.codex/hooks.json` に PreToolUse フックを**追加**する（既存設定は保持、再実行しても重複しない。パス変更時のみ更新）。
 - フックは `node "$(git rev-parse --show-toplevel)/.branch-manage-workflow/bmw.mjs" hook` を呼ぶ（リポジトリ相対。worktree でも同じ形で解決される）。
@@ -30,7 +30,6 @@ npx -y github:nekono-dev/branch-manage-workflow install
 
 ```json
 {
-  "prefix": "dev/",
   "bases": {
     "develop": { "role": "統合ブランチ", "mergesTo": "main", "prefix": "dev/" },
     "main": { "role": "リリース", "prefix": "fix/" }
@@ -39,11 +38,11 @@ npx -y github:nekono-dev/branch-manage-workflow install
 }
 ```
 
-`bases` は `["develop", "main"]` のような名前の配列でも書ける（役割と反映先は省略され、すべて軸として扱う）。
+`bases` は `["develop", "main"]` のような名前の配列でも書ける（役割と反映先は省略され、すべて軸として扱い、接頭辞は `dev/`）。
 
 - `bases`: 起点にできるブランチ。`role` は説明、`mergesTo` は反映先（PR でマージされる先）で、ブランチ関係図に使う。反映先を持たないブランチが軸（`main` など）。ここに無い起点は `start` が拒否する。フックはこの全ブランチへの直接の merge / commit / push を拒否する。
 - `defaultBase`: `--base` 省略時の起点（省略すると `bases` の先頭）。
-- `prefix`（`bases` の各要素）: その起点から切る作業ブランチの接頭辞。省略すると、トップレベルの `prefix`（既定 `dev/`）を使う。上の例では `develop` からは `dev/*`、`main` からは `fix/*` だけを切れる。
+- `prefix`（`bases` の各要素）: その起点から切る作業ブランチの接頭辞。省略すると `dev/`。接頭辞は起点ごとにここで決める（トップレベルの `prefix` は廃止。残っているとエラーで案内する）。上の例では `develop` からは `dev/*`、`main` からは `fix/*` だけを切れる。
 - `start <名前> --base main` は `fix/<名前>` を作る。`resume <名前>` は `--base` がなければ、各起点の接頭辞のうちリモートに存在するブランチを選ぶ（複数あれば `--base` を求める）。
 - 起点は `start` 時に `git config branch.<ブランチ>.bmw-base` へ記録され、`finish` はそれを PR の比較先にする。`resume` は既存 PR の比較先から復元する。
 
@@ -71,7 +70,9 @@ node .branch-manage-workflow/bmw.mjs manual --out docs/branches.md   # ファイ
 PreToolUse フックは次を拒否して start/finish を案内する。
 
 - 起点ブランチ（設定の `bases`）への直接の merge / commit / cherry-pick / push、および `gh pr merge`
-- 起点の接頭辞に反するブランチ作成（`git checkout -b` / `git switch -c` / `git branch` / `git worktree add -b`）。例: `main` から `dev/x` を切る、`develop` から `fix/x` を切る。起点以外から作るブランチは対象外。Codex ではフックの信頼承認が別途必要。
+- 起点の接頭辞に反するブランチ作成（`git checkout -b` / `git switch -c` / `git branch` / `git worktree add -b`）。例: `main` から `dev/x` を切る、`develop` から `fix/x` を切る。起点以外から作るブランチは対象外。
+
+作業ブランチ同士の結合は止めない。`fix/` のブランチを `dev/` のブランチへマージする、`dev/` のブランチから `fix/` のブランチを切る、といった操作は許可される（フックが見るのは起点ブランチへの直接の変更と、起点から切るブランチの名前だけ）。Codex ではフックの信頼承認が別途必要。
 
 必要なもの: Node.js、git、GitHub CLI(`gh`)。
 

@@ -2,7 +2,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-export const DEFAULTS = { prefix: "dev/", bases: ["main"], defaultBase: "main" };
+export const DEFAULT_PREFIX = "dev/"; // 作業ブランチの接頭辞の既定（起点ごとに prefix で変えられる）
+export const DEFAULTS = { bases: ["main"], defaultBase: "main" };
+// install が最初に作る config.json の内容
+export const INITIAL_CONFIG = { bases: { main: { prefix: DEFAULT_PREFIX } }, defaultBase: "main" };
 
 // bases は配列（["main"]）かオブジェクト（{ main: { role, mergesTo } }）で書ける。
 // 戻り値の cfg.bases は常に名前の配列、役割・反映先・作業ブランチの接頭辞は cfg.baseInfo に入れる。
@@ -18,6 +21,7 @@ export function loadConfig(dir) {
       throw new Error(`invalid JSON: ${file}`);
     }
   }
+  if ("prefix" in raw) throw new Error("config: top-level prefix was removed; set prefix on each entry of bases");
   const cfg = { ...DEFAULTS, ...raw };
   const isObj = cfg.bases && typeof cfg.bases === "object" && !Array.isArray(cfg.bases);
   cfg.baseInfo = {};
@@ -26,14 +30,13 @@ export function loadConfig(dir) {
     cfg.bases = Object.keys(cfg.bases);
   }
   if (!raw.defaultBase && Array.isArray(cfg.bases) && cfg.bases.length) cfg.defaultBase = cfg.bases[0];
-  if (typeof cfg.prefix !== "string" || !cfg.prefix) throw new Error("config: prefix must be a non-empty string");
   if (!Array.isArray(cfg.bases) || !cfg.bases.length || cfg.bases.some((b) => typeof b !== "string" || !b))
     throw new Error("config: bases must be a non-empty array of branch names");
   if (!cfg.bases.includes(cfg.defaultBase)) throw new Error(`config: defaultBase "${cfg.defaultBase}" is not in bases`);
   for (const b of cfg.bases) cfg.baseInfo[b] ??= { role: "", mergesTo: null };
-  // 起点ごとの作業ブランチ接頭辞。未指定なら共通の prefix
+  // 起点ごとの作業ブランチ接頭辞。未指定なら既定の接頭辞
   for (const b of cfg.bases) {
-    const pf = (cfg.baseInfo[b].prefix ??= cfg.prefix);
+    const pf = (cfg.baseInfo[b].prefix ??= DEFAULT_PREFIX);
     if (typeof pf !== "string" || !pf) throw new Error(`config: prefix of "${b}" must be a non-empty string`);
   }
   for (const b of cfg.bases) {

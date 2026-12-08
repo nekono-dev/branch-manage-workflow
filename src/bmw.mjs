@@ -6,7 +6,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, w
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
-import { DEFAULTS, loadConfig } from "./config.mjs";
+import { INITIAL_CONFIG, loadConfig } from "./config.mjs";
 import { addHook } from "./install.mjs";
 import { manual } from "./manual.mjs";
 
@@ -203,12 +203,14 @@ function install(target) {
   mkdirSync(dest, { recursive: true });
   if (realpathSync(srcDir) !== realpathSync(dest)) {
     for (const f of SCRIPTS) cpSync(path.join(srcDir, f), path.join(dest, f));
+  } else {
+    console.error("note: running from the deployed copy; scripts were not updated. To update, run: npx -y github:nekono-dev/branch-manage-workflow install");
   }
   console.log(`${DIR}/: ${SCRIPTS.join(", ")} deployed`);
   const cfgFile = path.join(dest, "config.json");
   if (!existsSync(cfgFile)) {
-    writeFileSync(cfgFile, JSON.stringify(DEFAULTS, null, 2) + "\n");
-    console.log(`${DIR}/config.json: created (edit bases/defaultBase/prefix)`);
+    writeFileSync(cfgFile, JSON.stringify(INITIAL_CONFIG, null, 2) + "\n");
+    console.log(`${DIR}/config.json: created (edit bases, defaultBase)`);
   } else console.log(`${DIR}/config.json: kept`);
   // worktree でも、どのクライアントでも同じ形で解決できるよう git からルートを引く
   // node が無い環境ではフックが静かに無効化されないよう、終了コード 2（ブロック）で理由を出して止める
