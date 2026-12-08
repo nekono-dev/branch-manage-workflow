@@ -1,0 +1,11 @@
+{
+  "name": "branch-manage-workflow",
+  "version": "0.1.0",
+  "description": "worktree と PR で作業ブランチを運用する小さな CLI と、エージェント向けフック",
+  "type": "module",
+  "bin": { "bmw": "src/bmw.mjs" },
+  "files": ["src"],
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "engines": { "node": ">=18" },
+  "license": "Unlicense"
+}

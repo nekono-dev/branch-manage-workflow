@@ -1,8 +1,1 @@
-# >>> cc-sdd-bootstrap
-.claude/skills/kiro-*/
-.agents/skills/kiro-*/
-.kiro/settings/
-/CLAUDE.md
-/AGENTS.md
-/.cache/
-# <<< cc-sdd-bootstrap
+.worktree/
