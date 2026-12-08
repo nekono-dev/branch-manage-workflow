@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 export const DEFAULT_PREFIX = "dev/"; // 作業ブランチの接頭辞の既定（起点ごとに prefix で変えられる）
-export const DEFAULTS = { bases: ["main"], defaultBase: "main" };
+export const DEFAULT_MANUAL_FILE = "docs/BRANCHES.md"; // install が生成するマニュアルの出力先（リポジトリルートからの相対パス）
+export const DEFAULTS = { bases: ["main"], defaultBase: "main", manualFile: DEFAULT_MANUAL_FILE };
 // install が最初に作る config.json の内容
 export const INITIAL_CONFIG = { bases: { main: { prefix: DEFAULT_PREFIX } }, defaultBase: "main" };
 
@@ -32,6 +33,9 @@ export function loadConfig(dir) {
   if (!raw.defaultBase && Array.isArray(cfg.bases) && cfg.bases.length) cfg.defaultBase = cfg.bases[0];
   if (!Array.isArray(cfg.bases) || !cfg.bases.length || cfg.bases.some((b) => typeof b !== "string" || !b))
     throw new Error("config: bases must be a non-empty array of branch names");
+  // 出力先はリポジトリ内の相対パスのみ（絶対パスや .. での外部への書き出しは拒否する）
+  if (typeof cfg.manualFile !== "string" || !cfg.manualFile || path.isAbsolute(cfg.manualFile) || cfg.manualFile.split(/[\\/]/).includes(".."))
+    throw new Error("config: manualFile must be a relative path inside the repository");
   if (!cfg.bases.includes(cfg.defaultBase)) throw new Error(`config: defaultBase "${cfg.defaultBase}" is not in bases`);
   for (const b of cfg.bases) cfg.baseInfo[b] ??= { role: "", mergesTo: null };
   // 起点ごとの作業ブランチ接頭辞。未指定なら既定の接頭辞

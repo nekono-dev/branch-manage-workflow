@@ -1,0 +1,7 @@
+{
+  "bases": {
+    "develop": { "role": "統合ブランチ", "mergesTo": "main", "prefix": "dev/" },
+    "main": { "role": "リリース", "prefix": "fix/" }
+  },
+  "defaultBase": "develop"
+}

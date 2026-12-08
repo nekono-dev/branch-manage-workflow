@@ -11,7 +11,7 @@ const dirWith = (obj) => {
   return d;
 };
 
-test("ファイルなしは既定値", () => assert.deepEqual(loadConfig(dirWith()), { bases: ["main"], defaultBase: "main", baseInfo: { main: { role: "", mergesTo: null, prefix: "dev/" } } }));
+test("ファイルなしは既定値", () => assert.deepEqual(loadConfig(dirWith()), { bases: ["main"], defaultBase: "main", manualFile: "docs/BRANCHES.md", baseInfo: { main: { role: "", mergesTo: null, prefix: "dev/" } } }));
 test("defaultBase 省略時は bases の先頭", () => assert.equal(loadConfig(dirWith({ bases: ["develop", "main"] })).defaultBase, "develop"));
 test("defaultBase が bases に無いと例外", () => assert.throws(() => loadConfig(dirWith({ bases: ["main"], defaultBase: "x" })), /not in bases/));
 test("bases が空だと例外", () => assert.throws(() => loadConfig(dirWith({ bases: [] })), /bases/));
@@ -24,3 +24,9 @@ test("起点ごとの prefix を読み、未指定は既定の dev/", () => {
 });
 test("トップレベルの prefix は廃止（移行を案内する例外）", () => assert.throws(() => loadConfig(dirWith({ prefix: "dev/", bases: ["main"] })), /top-level prefix was removed/));
 test("空の prefix は例外", () => assert.throws(() => loadConfig(dirWith({ bases: { main: { prefix: "" } } })), /prefix/));
+
+test("manualFile は相対パスのみ（絶対パスと .. は例外）", () => {
+  assert.equal(loadConfig(dirWith({ bases: ["main"], manualFile: "guide/x.md" })).manualFile, "guide/x.md");
+  assert.throws(() => loadConfig(dirWith({ manualFile: "/etc/x.md" })), /manualFile/);
+  assert.throws(() => loadConfig(dirWith({ manualFile: "a/../../x.md" })), /manualFile/);
+});
