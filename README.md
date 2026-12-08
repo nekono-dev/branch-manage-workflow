@@ -4,7 +4,9 @@
 
 ## 導入
 
-クローンは不要。導入先のリポジトリで次を実行する（Node.js と git が必要）。
+**前提**: Node.js 18 以上、git、GitHub CLI（`gh`。`finish` の PR 作成に必要）。
+
+クローンは不要。導入先のリポジトリで次を実行する。
 
 ```sh
 cd <導入先リポジトリ>
@@ -19,6 +21,7 @@ npx -y github:nekono-dev/branch-manage-workflow install
 - `.branch-manage-workflow/` に `bmw.mjs` などを配備し、`.claude/settings.json` と `.codex/hooks.json` に PreToolUse フックを**追加**する（既存設定は保持、再実行しても重複しない。パス変更時のみ更新）。
 - フックは `node "$(git rev-parse --show-toplevel)/.branch-manage-workflow/bmw.mjs" hook` を呼ぶ（リポジトリ相対。worktree でも同じ形で解決される）。
 - **配備物とフック設定はコミットして `main` に入れる**。`start` は `origin/main` から worktree を作るため、`main` に無いと worktree にスクリプトが存在しない。
+- Node.js が見つからない環境では、フックは終了コード 2 で Bash 実行を止め、`node not found: bmw hook disabled` と表示する（フックが静かに無効化されるのを避けるため）。Node.js を入れれば解消する。
 - Codex はフックの信頼承認を手動で行う。
 
 ## 設定（`.branch-manage-workflow/config.json`）

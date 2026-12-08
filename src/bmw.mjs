@@ -211,13 +211,19 @@ function install(target) {
     console.log(`${DIR}/config.json: created (edit bases/defaultBase/prefix)`);
   } else console.log(`${DIR}/config.json: kept`);
   // worktree でも、どのクライアントでも同じ形で解決できるよう git からルートを引く
-  const command = `node "$(git rev-parse --show-toplevel)/${DIR}/bmw.mjs" hook`;
+  // node が無い環境ではフックが静かに無効化されないよう、終了コード 2（ブロック）で理由を出して止める
+  const command = `command -v node >/dev/null 2>&1 || { echo "node not found: bmw hook disabled" >&2; exit 2; }; node "$(git rev-parse --show-toplevel)/${DIR}/bmw.mjs" hook`;
   for (const f of [".claude/settings.json", ".codex/hooks.json"]) {
     try {
       console.log(`${f}: ${addHook(path.join(root, f), command)}`);
     } catch (e) {
       console.log(`${f}: skipped (${e.message})`);
     }
+  }
+  try {
+    run("gh", ["--version"], { stdio: "pipe" });
+  } catch {
+    console.error("warning: gh (GitHub CLI) not found; `finish` needs it to create PRs");
   }
   console.error(`note: commit ${DIR}/ and the hook settings so worktrees contain them. Codex requires trusting the hook manually.`);
 }
