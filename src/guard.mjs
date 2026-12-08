@@ -27,13 +27,51 @@ function gitSub(tokens) {
 const pushTargetsBase = (args, bases) =>
   args.some((a) => !a.startsWith("-") && bases.some((base) => [base, `refs/heads/${base}`].some((b) => a === b || a.endsWith(`:${b}`) || a === `+${b}`)));
 
+// ブランチを作成するコマンドから { name, start } を取り出す（作成でなければ null）。start は未指定なら null
+function createdBranch(sub, args) {
+  const pos = (xs) => xs.filter((a) => !a.startsWith("-"));
+  const flagVal = (flags) => {
+    const i = args.findIndex((a) => flags.includes(a));
+    return i >= 0 ? { name: args[i + 1], rest: args.slice(i + 2) } : null;
+  };
+  if (sub === "checkout" || sub === "switch") {
+    const f = flagVal(sub === "checkout" ? ["-b", "-B"] : ["-c", "-C", "--create", "--force-create"]);
+    return f && f.name ? { name: f.name, start: pos(f.rest)[0] ?? null } : null;
+  }
+  if (sub === "branch") {
+    // 削除・改名・一覧などは作成ではない
+    if (args.some((a) => /^(-[dDmMcClurav]|--(delete|move|copy|list|show-current|set-upstream-to|unset-upstream|contains|merged|no-merged|remotes|all|verbose))/.test(a))) return null;
+    const [name, start] = pos(args);
+    return name ? { name, start: start ?? null } : null;
+  }
+  if (sub === "worktree" && args[0] === "add") {
+    const f = flagVal(["-b", "-B"]);
+    if (!f || !f.name) return null;
+    const rest = pos(args.slice(1).filter((a) => a !== f.name)); // [path, start?]
+    return { name: f.name, start: rest[1] ?? null };
+  }
+  return null;
+}
+
+const normalizeRef = (r) => r.replace(/^refs\/(heads|remotes\/origin)\//, "").replace(/^origin\//, "");
+
+// 起点ブランチから作るブランチは、その起点の接頭辞で始まっていなければならない
+function checkCreation(created, branch, cfg) {
+  const start = created.start && created.start !== "HEAD" ? normalizeRef(created.start) : branch;
+  if (!cfg.bases.includes(start)) return null; // 起点以外から作るブランチは対象外
+  const prefix = cfg.baseInfo[start].prefix;
+  if (created.name.startsWith(prefix)) return null;
+  return `branch "${created.name}" cut from ${start} must be named "${prefix}*"`;
+}
+
 /**
  * @param {string} command 実行しようとするシェルコマンド
  * @param {string} branch 現在のブランチ名
- * @param {string[]} bases 保護ブランチ名（起点ブランチ）の一覧
+ * @param {{bases: string[], baseInfo: Record<string, {prefix: string}>}} cfg 設定（起点ブランチと接頭辞）
  * @returns {string|null} 拒否理由（許可なら null）
  */
-export function judge(command, branch, bases) {
+export function judge(command, branch, cfg) {
+  const { bases } = cfg;
   const onBase = bases.includes(branch);
   for (const seg of splitSegments(command)) {
     const t = tokenize(seg);
@@ -43,9 +81,12 @@ export function judge(command, branch, bases) {
     if (sub === "push" && (pushTargetsBase(args, bases) || (onBase && !args.some((a) => !a.startsWith("-") && a !== "origin"))))
       return `git push to ${bases.join("/")}`;
     if (onBase && ["merge", "commit", "cherry-pick", "push"].includes(sub)) return `git ${sub} on ${branch}`;
+    const created = createdBranch(sub, args);
+    const bad = created && checkCreation(created, branch, cfg);
+    if (bad) return bad;
   }
   return null;
 }
 
-export const denyMessage = (what, bases, tool) =>
-  `blocked: ${what}. Do not change ${bases.join("/")} directly. Work in a worktree: \`node ${tool} start <name>\`, commit there, then \`node ${tool} finish\` to open a PR.`;
+export const denyMessage = (what, tool) =>
+  `blocked: ${what}. Use \`node ${tool} start <name> [--base <branch>]\` (it creates the correctly named branch and a worktree), commit there, then \`node ${tool} finish\` to open a PR. Do not change base branches directly.`;

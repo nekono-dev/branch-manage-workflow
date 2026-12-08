@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { judge } from "../src/guard.mjs";
 
-const BASES = ["main", "develop"];
+const BASES = {
+  bases: ["main", "develop"],
+  baseInfo: { main: { prefix: "fix/" }, develop: { prefix: "dev/" } },
+};
 const deny = [
   ["git merge dev/x", "main"],
   ["git commit -m x", "main"],
@@ -19,6 +22,16 @@ const deny = [
   ["git commit -m x", "develop"],
   ["git push origin develop", "dev/x"],
   ["git merge dev/x", "develop"],
+  // 起点ごとの接頭辞を外れたブランチ作成
+  ["git checkout -b dev/x main", "dev/y"],
+  ["git checkout -b dev/x", "main"],
+  ["git switch -c fix/x develop", "dev/y"],
+  ["git switch -c feature/x origin/develop", "dev/y"],
+  ["git branch dev/x main", "dev/y"],
+  ["git branch fix/x", "develop"],
+  ["git worktree add -b dev/x ../x main", "dev/y"],
+  ["git worktree add -b fix/x ../x", "develop"],
+  ["git checkout -b dev/x HEAD", "main"],
 ];
 const allow = [
   ["git status", "main"],
@@ -32,6 +45,17 @@ const allow = [
   ["gh pr create --base main", "dev/x"],
   ["node bin/bmw.mjs start foo", "main"],
   ["echo git push origin main", "dev/x"],
+  // 正しい接頭辞、起点以外からの作成、作成でない branch 操作
+  ["git checkout -b fix/x main", "dev/y"],
+  ["git switch -c dev/x develop", "main"],
+  ["git switch -c dev/x origin/develop", "main"],
+  ["git checkout -b feature/x dev/y", "dev/y"],
+  ["git branch -d dev/x", "main"],
+  ["git branch --list", "main"],
+  ["git branch -m old new", "main"],
+  ["git checkout dev/x", "main"],
+  ["git worktree add ../x dev/x", "main"],
+  ["git worktree add -b fix/x ../x main", "dev/y"],
 ];
 
 for (const [c, b] of deny) test(`deny: ${c} @${b}`, () => assert.ok(judge(c, b, BASES)));
