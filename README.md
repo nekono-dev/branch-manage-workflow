@@ -20,12 +20,22 @@ node src/bmw.mjs install <導入先リポジトリ>   # 省略時は現在のリ
 `install` が既定値で作成する（既存の設定は上書きしない）。**チームで共有するためコミットする。**
 
 ```json
-{ "prefix": "dev/", "bases": ["develop", "main"], "defaultBase": "develop" }
+{
+  "prefix": "dev/",
+  "bases": {
+    "develop": { "role": "統合ブランチ", "mergesTo": "main", "prefix": "dev/" },
+    "main": { "role": "リリース", "prefix": "fix/" }
+  },
+  "defaultBase": "develop"
+}
 ```
 
-- `bases`: 起点にできるブランチ。ここに無い起点は `start` が拒否する。フックはこの全ブランチへの直接の merge / commit / push を拒否する。
+`bases` は `["develop", "main"]` のような名前の配列でも書ける（役割と反映先は省略され、すべて軸として扱う）。
+
+- `bases`: 起点にできるブランチ。`role` は説明、`mergesTo` は反映先（PR でマージされる先）で、ブランチ関係図に使う。反映先を持たないブランチが軸（`main` など）。ここに無い起点は `start` が拒否する。フックはこの全ブランチへの直接の merge / commit / push を拒否する。
 - `defaultBase`: `--base` 省略時の起点（省略すると `bases` の先頭）。
-- `prefix`: 作業ブランチの接頭辞。
+- `prefix`（`bases` の各要素）: その起点から切る作業ブランチの接頭辞。省略すると、トップレベルの `prefix`（既定 `dev/`）を使う。上の例では `develop` からは `dev/*`、`main` からは `fix/*` だけを切れる。
+- `start <名前> --base main` は `fix/<名前>` を作る。`resume <名前>` は `--base` がなければ、各起点の接頭辞のうちリモートに存在するブランチを選ぶ（複数あれば `--base` を求める）。
 - 起点は `start` 時に `git config branch.<ブランチ>.bmw-base` へ記録され、`finish` はそれを PR の比較先にする。`resume` は既存 PR の比較先から復元する。
 
 ## 使い方（最小の核）
@@ -40,7 +50,19 @@ node .branch-manage-workflow/bmw.mjs resume <名前>   # PR 元の dev/<名前> 
 node --test test/*.test.mjs      # テスト（ツール本体のリポジトリで実行）
 ```
 
-保護ブランチ（設定の `bases`）への直接の merge / commit / cherry-pick / push、および `gh pr merge` を、PreToolUse フックが拒否して start/finish を案内する。Codex ではフックの信頼承認が別途必要。
+## マニュアル生成
+
+```sh
+node .branch-manage-workflow/bmw.mjs manual                    # 標準出力へ
+node .branch-manage-workflow/bmw.mjs manual --out docs/branches.md   # ファイルへ保存（エージェントを使わないメンバーへ配布）
+```
+
+設定から、起点ブランチの表（役割・接頭辞・反映先）、ブランチ関係図（Mermaid の gitGraph。色を使わない黒の細線で、線がブランチ、丸がコミット、合流が PR によるマージ）、start/finish の手順を日本語で出力する。GitHub 上でそのまま図として描画される。
+
+PreToolUse フックは次を拒否して start/finish を案内する。
+
+- 起点ブランチ（設定の `bases`）への直接の merge / commit / cherry-pick / push、および `gh pr merge`
+- 起点の接頭辞に反するブランチ作成（`git checkout -b` / `git switch -c` / `git branch` / `git worktree add -b`）。例: `main` から `dev/x` を切る、`develop` から `fix/x` を切る。起点以外から作るブランチは対象外。Codex ではフックの信頼承認が別途必要。
 
 必要なもの: Node.js、git、GitHub CLI(`gh`)。
 

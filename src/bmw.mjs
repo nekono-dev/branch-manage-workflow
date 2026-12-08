@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// branch-manage-workflow 最小CLI: start / finish / resume / hook / install
+// branch-manage-workflow 最小CLI: start / finish / resume / hook / install / manual
 // 出力はエージェントが読むためトークン効率の良い英語で統一する
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
 import { DEFAULTS, loadConfig } from "./config.mjs";
 import { addHook } from "./install.mjs";
+import { manual } from "./manual.mjs";
 
 const run = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], ...opts }).trim();
@@ -21,7 +22,7 @@ const gitRoot = () => path.resolve(run("git", ["rev-parse", "--git-common-dir"])
 const wtDir = (name) => path.join(gitRoot(), ".worktree", name);
 const SELF = fileURLToPath(import.meta.url);
 const DIR = ".branch-manage-workflow"; // 導入先リポジトリ内の配備ディレクトリ
-const SCRIPTS = ["bmw.mjs", "guard.mjs", "install.mjs", "config.mjs"];
+const SCRIPTS = ["bmw.mjs", "guard.mjs", "install.mjs", "config.mjs", "manual.mjs"];
 
 // 設定は配備ディレクトリ（このスクリプトの隣）の config.json。不正なら理由を出して終了
 let cfg;
@@ -30,7 +31,12 @@ try {
 } catch (e) {
   die(e.message);
 }
-const PREFIX = cfg.prefix;
+const prefixOf = (base) => cfg.baseInfo[base].prefix; // 起点ごとの作業ブランチ接頭辞
+// 作業ブランチから起点を決める: start 時の記録を優先し、なければ接頭辞が一致する起点
+const baseOfBranch = (branch, cwd) => {
+  const rec = recordedBase(branch, cwd);
+  return rec || cfg.bases.find((b) => branch.startsWith(prefixOf(b))) || "";
+};
 
 // --base <branch> を引数から取り出す
 function takeBase(args) {
@@ -77,7 +83,7 @@ function start(args) {
   const BASE = opt ?? cfg.defaultBase;
   if (!name) die("usage: bmw start <name> [--base <branch>]");
   if (!cfg.bases.includes(BASE)) die(`base "${BASE}" is not configured (bases: ${cfg.bases.join(", ")})`);
-  const branch = PREFIX + name;
+  const branch = prefixOf(BASE) + name;
   const dir = wtDir(name);
   if (existsSync(dir)) die(`already exists: ${dir}`);
   // 分岐元は origin/BASE（なければローカルBASE）
@@ -95,10 +101,24 @@ function start(args) {
 }
 
 // PR 元のリモートブランチを取得し、作業ブランチに反映して worktree を再作成する
-function resume(name) {
+function resume(args) {
   const root = gitRoot();
-  if (!name) die("usage: bmw resume <name>");
-  const branch = PREFIX + name;
+  const [[name], opt] = takeBase(args);
+  if (!name) die("usage: bmw resume <name> [--base <branch>]");
+  if (opt && !cfg.bases.includes(opt)) die(`base "${opt}" is not configured (bases: ${cfg.bases.join(", ")})`);
+  // 接頭辞は起点ごとに違う。--base がなければ、リモートに存在するブランチから特定する
+  const candidates = (opt ? [opt] : cfg.bases).map((b) => prefixOf(b) + name).filter((v, i, a) => a.indexOf(v) === i);
+  const found = opt
+    ? candidates
+    : candidates.filter((b) => {
+        try {
+          return !!run("git", ["ls-remote", "--heads", "origin", b], { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
+        } catch {
+          return false;
+        }
+      });
+  if (found.length > 1) die(`ambiguous: ${found.join(", ")}; specify --base`);
+  const branch = found[0] ?? candidates[0];
   const dir = wtDir(name);
   if (existsSync(dir)) die(`already exists: ${dir}`);
   try {
@@ -122,7 +142,7 @@ function resume(name) {
   try {
     prBase = run("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "baseRefName", "--jq", ".[0].baseRefName // empty"], { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
   } catch {}
-  const BASE = prBase || recordedBase(branch, root) || cfg.defaultBase;
+  const BASE = prBase || baseOfBranch(branch, root) || cfg.defaultBase;
   run("git", ["config", baseKey(branch), BASE], { cwd: root });
   console.error(`base: ${BASE}`);
   const copied = copyIgnored(dir);
@@ -134,10 +154,10 @@ function finish(name) {
   const root = gitRoot();
   const cwd = name ? wtDir(name) : process.cwd();
   const branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd });
-  if (!branch.startsWith(PREFIX)) die(`not a work branch (${PREFIX}*): ${branch}`);
+  if (!baseOfBranch(branch, cwd)) die(`not a work branch (${cfg.bases.map((b) => prefixOf(b) + "*").join(", ")}): ${branch}`);
   if (run("git", ["status", "--porcelain"], { cwd })) die("uncommitted changes");
   // PR の比較先は start 時に記録した起点（なければ既定の起点）
-  const BASE = recordedBase(branch, cwd) || cfg.defaultBase;
+  const BASE = baseOfBranch(branch, cwd);
   console.error(`base: ${BASE}`);
   run("git", ["push", "-u", "origin", branch], { cwd });
   // 同じ比較元・比較先のPRが既にあれば再利用（再試行できるように）
@@ -163,13 +183,13 @@ function hook() {
   try {
     branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: input.cwd ?? process.cwd(), stdio: ["ignore", "pipe", "ignore"] });
   } catch {}
-  const what = judge(command, branch, cfg.bases);
+  const what = judge(command, branch, cfg);
   if (!what) return;
   console.log(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason: denyMessage(what, cfg.bases, `${DIR}/bmw.mjs`),
+      permissionDecisionReason: denyMessage(what, `${DIR}/bmw.mjs`),
     },
   }));
 }
@@ -202,10 +222,23 @@ function install(target) {
   console.error(`note: commit ${DIR}/ and the hook settings so worktrees contain them. Codex requires trusting the hook manually.`);
 }
 
+// 運用マニュアルを標準出力へ（--out <file> でファイルへ保存）。配布先のメンバー向けなので日本語
+function manualCmd(args) {
+  const i = args.indexOf("--out");
+  const text = manual(cfg);
+  if (i < 0) return process.stdout.write(text);
+  if (!args[i + 1]) die("--out requires a file path");
+  const out = path.resolve(args[i + 1]);
+  mkdirSync(path.dirname(out), { recursive: true });
+  writeFileSync(out, text);
+  console.error(`written: ${out}`);
+}
+
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === "start") start(process.argv.slice(3));
 else if (cmd === "finish") finish(arg);
-else if (cmd === "resume") resume(arg);
+else if (cmd === "resume") resume(process.argv.slice(3));
 else if (cmd === "hook") hook();
 else if (cmd === "install") install(arg);
-else die("usage: bmw <start|finish|resume|hook|install> [name] [--base <branch>]");
+else if (cmd === "manual") manualCmd(process.argv.slice(3));
+else die("usage: bmw <start|finish|resume|hook|install|manual> [name] [--base <branch>]");
