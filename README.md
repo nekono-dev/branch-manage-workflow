@@ -4,11 +4,17 @@
 
 ## 導入
 
-このリポジトリ（ツール本体）から、使いたいリポジトリへスクリプトを配備する。
+クローンは不要。導入先のリポジトリで次を実行する（Node.js と git が必要）。
 
 ```sh
-node src/bmw.mjs install <導入先リポジトリ>   # 省略時は現在のリポジトリ
+cd <導入先リポジトリ>
+npx -y github:nekono-dev/branch-manage-workflow install
 ```
+
+- 導入先を別の場所にする場合は末尾にパスを付ける（`... install <導入先リポジトリ>`）。
+- 更新も同じコマンド。スクリプトとフックを最新にし、`config.json` は上書きしない。
+- 版を固定したい場合は `github:nekono-dev/branch-manage-workflow#<タグまたはコミット>` とする。
+- ツール本体を開発するときだけ、クローンして `node src/bmw.mjs install <導入先>` でも実行できる。
 
 - `.branch-manage-workflow/` に `bmw.mjs` などを配備し、`.claude/settings.json` と `.codex/hooks.json` に PreToolUse フックを**追加**する（既存設定は保持、再実行しても重複しない。パス変更時のみ更新）。
 - フックは `node "$(git rev-parse --show-toplevel)/.branch-manage-workflow/bmw.mjs" hook` を呼ぶ（リポジトリ相対。worktree でも同じ形で解決される）。
