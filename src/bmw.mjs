@@ -169,6 +169,18 @@ function finish(name) {
   console.error(`done: worktree removed. return to the original checkout: cd ${root}`);
 }
 
+// 起点ブランチ上での「上位ブランチの取り込み」の状態を調べる（guard の例外判定用）
+function upstreamState(branch, cwd) {
+  const upper = cfg.baseInfo[branch]?.mergesTo;
+  if (!upper) return {};
+  const ok = (a) => { try { return run("git", a, { cwd, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
+  const merging = ok(["rev-parse", "-q", "--verify", "MERGE_HEAD"]) !== null;
+  // 未 push のコミットがあり、そのうち上位に無い（=自前の）通常コミットが無ければ、取り込みだけの状態
+  const ahead = ok(["rev-list", `origin/${branch}..HEAD`]);
+  const own = ok(["rev-list", "--no-merges", `origin/${branch}..HEAD`, `^origin/${upper}`]);
+  return { merging, synced: !!ahead && own === "" };
+}
+
 // PreToolUse フック: stdin の JSON を判定し、拒否時のみ deny を JSON で返す（Claude Code / Codex 共通形式）
 function hook() {
   let input = {};
@@ -183,7 +195,7 @@ function hook() {
   try {
     branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: input.cwd ?? process.cwd(), stdio: ["ignore", "pipe", "ignore"] });
   } catch {}
-  const what = judge(command, branch, cfg);
+  const what = judge(command, branch, cfg, upstreamState(branch, input.cwd ?? process.cwd()));
   if (!what) return;
   console.log(JSON.stringify({
     hookSpecificOutput: {
@@ -212,6 +224,18 @@ function install(target) {
     writeFileSync(cfgFile, JSON.stringify(INITIAL_CONFIG, null, 2) + "\n");
     console.log(`${DIR}/config.json: created (edit bases, defaultBase)`);
   } else console.log(`${DIR}/config.json: kept`);
+  // 配備先の設定からマニュアルを生成する（install と更新のたびに最新にする）。出力先は設定の manualFile（既定 docs/BRANCHES.md）
+  let manualFile = "docs/BRANCHES.md";
+  try {
+    const c = loadConfig(dest);
+    manualFile = c.manualFile;
+    const out = path.join(root, manualFile);
+    mkdirSync(path.dirname(out), { recursive: true });
+    writeFileSync(out, manual(c));
+    console.log(`${manualFile}: generated`);
+  } catch (e) {
+    console.log(`${manualFile}: skipped (${e.message})`);
+  }
   // worktree でも、どのクライアントでも同じ形で解決できるよう git からルートを引く
   // node が無い環境ではフックが静かに無効化されないよう、終了コード 2（ブロック）で理由を出して止める
   const command = `command -v node >/dev/null 2>&1 || { echo "node not found: bmw hook disabled" >&2; exit 2; }; node "$(git rev-parse --show-toplevel)/${DIR}/bmw.mjs" hook`;

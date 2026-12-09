@@ -15,6 +15,7 @@ npx -y github:nekono-dev/branch-manage-workflow install
 
 - 導入先を別の場所にする場合は末尾にパスを付ける（`... install <導入先リポジトリ>`）。
 - 更新も同じコマンド。スクリプトとフックを最新にし、`config.json` は上書きしない。
+- 導入・更新のたびに、配備先の `config.json` から運用マニュアルを `docs/BRANCHES.md` に生成する（設定が不正な場合はマニュアルの生成だけ skipped になる）。設定を変えたら `install` を再実行すると更新される。出力先は `config.json` の `manualFile`（リポジトリ内の相対パス）で変えられる。単発で出すときは `manual --out <ファイル>` を使う。
 - 版を固定したい場合は `github:nekono-dev/branch-manage-workflow#<タグまたはコミット>` とする。
 - 導入と更新は `npx` で行う。配備先の `.branch-manage-workflow/bmw.mjs` から `install` を実行しても、スクリプトは更新されない。
 
@@ -41,6 +42,7 @@ npx -y github:nekono-dev/branch-manage-workflow install
 `bases` は `["develop", "main"]` のような名前の配列でも書ける（役割と反映先は省略され、すべて軸として扱い、接頭辞は `dev/`）。
 
 - `bases`: 起点にできるブランチ。`role` は説明、`mergesTo` は反映先（PR でマージされる先）で、ブランチ関係図に使う。反映先を持たないブランチが軸（`main` など）。ここに無い起点は `start` が拒否する。フックはこの全ブランチへの直接の merge / commit / push を拒否する。
+- `manualFile`: `install` が生成するマニュアルの出力先。省略すると `docs/BRANCHES.md`。
 - `defaultBase`: `--base` 省略時の起点（省略すると `bases` の先頭）。
 - `prefix`（`bases` の各要素）: その起点から切る作業ブランチの接頭辞。省略すると `dev/`。接頭辞は起点ごとにここで決める（トップレベルの `prefix` は廃止。残っているとエラーで案内する）。上の例では `develop` からは `dev/*`、`main` からは `fix/*` だけを切れる。
 - `start <名前> --base main` は `fix/<名前>` を作る。`resume <名前>` は `--base` がなければ、各起点の接頭辞のうちリモートに存在するブランチを選ぶ（複数あれば `--base` を求める）。
@@ -71,6 +73,8 @@ PreToolUse フックは次を拒否して start/finish を案内する。
 
 - 起点ブランチ（設定の `bases`）への直接の merge / commit / cherry-pick / push、および `gh pr merge`
 - 起点の接頭辞に反するブランチ作成（`git checkout -b` / `git switch -c` / `git branch` / `git worktree add -b`）。例: `main` から `dev/x` を切る、`develop` から `fix/x` を切る。起点以外から作るブランチは対象外。
+
+例外として、`mergesTo` を持つ起点（例: `develop`）が反映先（例: `main`）を取り込む操作は止めない。起点上で `git merge main`（`origin/main` 可）→ 競合があればエージェントが手作業で解消 → `git commit` → `git push` と進める。許可するのは、反映先のマージ（`--continue` / `--abort` 含む）、マージ中のコミット、反映先の取り込みだけを含む状態での、その起点自身への強制でない push のみ。ほかの変更を混ぜたコミットがある状態や `--force` は拒否される。
 
 作業ブランチ同士の結合は止めない。`fix/` のブランチを `dev/` のブランチへマージする、`dev/` のブランチから `fix/` のブランチを切る、といった操作は許可される（フックが見るのは起点ブランチへの直接の変更と、起点から切るブランチの名前だけ）。Codex ではフックの信頼承認が別途必要。
 
