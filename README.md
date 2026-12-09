@@ -57,7 +57,6 @@ node .branch-manage-workflow/bmw.mjs start <名前> [--base <起点>]   # origin
 # 元の作業コピーの Git 無視ファイル（.env 等）は worktree にコピーされる（node_modules・.worktree は除外）
 node .branch-manage-workflow/bmw.mjs finish [名前]   # push → 記録した起点への GitHub PR 作成（既存PRなら再利用）→ worktree を片付け
 node .branch-manage-workflow/bmw.mjs resume <名前>   # PR 元の dev/<名前> をリモートから取得して worktree を再作成
-node .branch-manage-workflow/bmw.mjs sync [--base <起点>]  # 反映先（mergesTo）の変更を起点へ取り込む。競合なし→子ブランチなしで merge コミットを作り push。競合あり→sync/ ブランチの worktree に競合状態を残す（解消して commit → finish で PR）
 node --test test/*.test.mjs      # テスト（ツール本体のリポジトリで実行）
 ```
 

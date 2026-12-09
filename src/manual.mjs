@@ -71,6 +71,5 @@ ${gitGraph(cfg)}
 2. \`.worktree/<名前>\` で作業してコミットする
 3. 終える: \`node .branch-manage-workflow/bmw.mjs finish\`（起点への PR が作られ、worktree が片付く）
 4. PR 後に追加の作業が必要になったら: \`node .branch-manage-workflow/bmw.mjs resume <名前>\`
-5. 反映先（たとえば \`main\`）の変更を起点（たとえば \`develop\`）へ取り込む: \`node .branch-manage-workflow/bmw.mjs sync [--base <起点>]\`。競合がなければ作業ブランチなしでその場で取り込まれます。競合があれば \`.worktree/\` に競合状態の worktree ができるので、解消してコミットし、\`finish\` で PR にします（PR で解消内容を確認できます）。
 `;
 }
