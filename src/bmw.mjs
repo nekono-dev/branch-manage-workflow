@@ -212,6 +212,18 @@ function install(target) {
     writeFileSync(cfgFile, JSON.stringify(INITIAL_CONFIG, null, 2) + "\n");
     console.log(`${DIR}/config.json: created (edit bases, defaultBase)`);
   } else console.log(`${DIR}/config.json: kept`);
+  // 配備先の設定からマニュアルを生成する（install と更新のたびに最新にする）。出力先は設定の manualFile（既定 docs/BRANCHES.md）
+  let manualFile = "docs/BRANCHES.md";
+  try {
+    const c = loadConfig(dest);
+    manualFile = c.manualFile;
+    const out = path.join(root, manualFile);
+    mkdirSync(path.dirname(out), { recursive: true });
+    writeFileSync(out, manual(c));
+    console.log(`${manualFile}: generated`);
+  } catch (e) {
+    console.log(`${manualFile}: skipped (${e.message})`);
+  }
   // worktree でも、どのクライアントでも同じ形で解決できるよう git からルートを引く
   // node が無い環境ではフックが静かに無効化されないよう、終了コード 2（ブロック）で理由を出して止める
   const command = `command -v node >/dev/null 2>&1 || { echo "node not found: bmw hook disabled" >&2; exit 2; }; node "$(git rev-parse --show-toplevel)/${DIR}/bmw.mjs" hook`;
