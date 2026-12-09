@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// branch-manage-workflow 最小CLI: start / finish / resume / hook / install / manual
+// branch-manage-workflow 最小CLI: start / finish / resume / sync / hook / install / manual
 // 出力はエージェントが読むためトークン効率の良い英語で統一する
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -169,6 +169,56 @@ function finish(name) {
   console.error(`done: worktree removed. return to the original checkout: cd ${root}`);
 }
 
+// 反映先（mergesTo）の変更を、反映元の起点へ取り込む（例: main を develop へ）。子ブランチなしで行う。
+// 競合がなければ merge コミットを作って起点へ直接 push する。競合があれば sync/ ブランチの worktree に
+// 競合状態を残して止まる（エージェントが解消して commit → finish で PR にする）
+function sync(args) {
+  const root = gitRoot();
+  const [[], opt] = takeBase(args);
+  const BASE = opt ?? cfg.defaultBase;
+  if (!cfg.bases.includes(BASE)) die(`base "${BASE}" is not configured (bases: ${cfg.bases.join(", ")})`);
+  const SRC = cfg.baseInfo[BASE].mergesTo;
+  if (!SRC) die(`base "${BASE}" has no mergesTo; nothing to sync from`);
+  const ok = (a) => { try { run("git", a, { cwd: root, stdio: ["ignore", "pipe", "ignore"] }); return true; } catch { return false; } };
+  try {
+    run("git", ["fetch", "origin", BASE, SRC], { cwd: root, stdio: "pipe" });
+  } catch {
+    die(`cannot fetch origin/${BASE}, origin/${SRC}`);
+  }
+  const [to, from] = [`origin/${BASE}`, `origin/${SRC}`];
+  if (ok(["merge-base", "--is-ancestor", from, to])) return console.log(`up to date: ${to} already contains ${from}`);
+  // 作業ツリーに触れずに結合を試す（競合があると終了コード 1）
+  let tree = "";
+  try {
+    tree = run("git", ["merge-tree", "--write-tree", to, from], { cwd: root, stdio: ["ignore", "pipe", "ignore"] }).split("\n")[0];
+  } catch {}
+  const msg = `Merge ${SRC} into ${BASE}`;
+  if (tree) {
+    const commit = run("git", ["commit-tree", tree, "-p", to, "-p", from, "-m", msg], { cwd: root });
+    try {
+      run("git", ["push", "origin", `${commit}:refs/heads/${BASE}`], { cwd: root, stdio: "pipe" });
+    } catch (e) {
+      die(`push to ${BASE} was rejected (protected branch?). Resolve via a work branch: ${e.stderr ?? e.message}`);
+    }
+    run("git", ["fetch", "origin", BASE], { cwd: root, stdio: "pipe" });
+    return console.log(`merged: ${SRC} into ${BASE} (${commit.slice(0, 7)}), pushed`);
+  }
+  // 競合あり: sync/ ブランチで merge を途中の状態にして渡す
+  const name = `sync-${SRC}-to-${BASE}`;
+  const branch = `sync/${SRC}-to-${BASE}`;
+  const dir = wtDir(name);
+  if (existsSync(dir)) die(`already exists: ${dir} (resolve there, commit, then run \`finish\`)`);
+  run("git", ["worktree", "add", "-B", branch, dir, to], { cwd: root });
+  run("git", ["config", baseKey(branch), BASE], { cwd: root });
+  try {
+    run("git", ["merge", "--no-ff", "-m", msg, from], { cwd: dir, stdio: "pipe" });
+  } catch {}
+  const files = run("git", ["diff", "--name-only", "--diff-filter=U"], { cwd: dir }).split("\n").filter(Boolean);
+  console.error(`conflict: ${files.join(", ")}`);
+  console.error(`resolve in ${dir}, \`git add\` and \`git commit\` (merge commit), then run \`bmw finish ${name}\` to open a PR to ${BASE}`);
+  console.log(dir);
+}
+
 // PreToolUse フック: stdin の JSON を判定し、拒否時のみ deny を JSON で返す（Claude Code / Codex 共通形式）
 function hook() {
   let input = {};
@@ -258,7 +308,8 @@ const [cmd, arg] = process.argv.slice(2);
 if (cmd === "start") start(process.argv.slice(3));
 else if (cmd === "finish") finish(arg);
 else if (cmd === "resume") resume(process.argv.slice(3));
+else if (cmd === "sync") sync(process.argv.slice(3));
 else if (cmd === "hook") hook();
 else if (cmd === "install") install(arg);
 else if (cmd === "manual") manualCmd(process.argv.slice(3));
-else die("usage: bmw <start|finish|resume|hook|install|manual> [name] [--base <branch>]");
+else die("usage: bmw <start|finish|resume|sync|hook|install|manual> [name] [--base <branch>]");
