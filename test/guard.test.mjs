@@ -82,6 +82,8 @@ test("下位の起点は上位の起点を取り込める", () => {
   assert.equal(judge("git push", "develop", UP, { synced: true }), null);
   assert.equal(judge("git push origin develop", "develop", UP, { synced: true }), null);
   assert.equal(judge("git push origin HEAD:develop", "develop", UP, { synced: true }), null);
+  assert.equal(judge("git push origin develop 2>&1", "develop", UP, { synced: true }), null);
+  assert.equal(judge("git merge origin/main 2>&1", "develop", UP), null);
 });
 test("取り込みの例外は他の操作に広がらない", () => {
   for (const [c, b, ctx] of [
