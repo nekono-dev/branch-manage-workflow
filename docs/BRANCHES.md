@@ -43,3 +43,4 @@ gitGraph
 2. `.worktree/<名前>` で作業してコミットする
 3. 終える: `node .branch-manage-workflow/bmw.mjs finish`（起点への PR が作られ、worktree が片付く）
 4. PR 後に追加の作業が必要になったら: `node .branch-manage-workflow/bmw.mjs resume <名前>`
+5. 反映先（たとえば `main`）の変更を起点（たとえば `develop`）へ取り込む: 作業ブランチを作らず、起点上で `git merge main` → 競合があれば手作業で解消して `git commit` → `git push`。この操作だけはフックが許可します（反映先の取り込みだけを含む場合に限る）。

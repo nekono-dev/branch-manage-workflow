@@ -74,6 +74,8 @@ PreToolUse フックは次を拒否して start/finish を案内する。
 - 起点ブランチ（設定の `bases`）への直接の merge / commit / cherry-pick / push、および `gh pr merge`
 - 起点の接頭辞に反するブランチ作成（`git checkout -b` / `git switch -c` / `git branch` / `git worktree add -b`）。例: `main` から `dev/x` を切る、`develop` から `fix/x` を切る。起点以外から作るブランチは対象外。
 
+例外として、`mergesTo` を持つ起点（例: `develop`）が反映先（例: `main`）を取り込む操作は止めない。起点上で `git merge main`（`origin/main` 可）→ 競合があればエージェントが手作業で解消 → `git commit` → `git push` と進める。許可するのは、反映先のマージ（`--continue` / `--abort` 含む）、マージ中のコミット、反映先の取り込みだけを含む状態での、その起点自身への強制でない push のみ。ほかの変更を混ぜたコミットがある状態や `--force` は拒否される。
+
 作業ブランチ同士の結合は止めない。`fix/` のブランチを `dev/` のブランチへマージする、`dev/` のブランチから `fix/` のブランチを切る、といった操作は許可される（フックが見るのは起点ブランチへの直接の変更と、起点から切るブランチの名前だけ）。Codex ではフックの信頼承認が別途必要。
 
 必要なもの: Node.js、git、GitHub CLI(`gh`)。

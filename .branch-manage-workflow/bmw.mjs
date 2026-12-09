@@ -169,6 +169,18 @@ function finish(name) {
   console.error(`done: worktree removed. return to the original checkout: cd ${root}`);
 }
 
+// 起点ブランチ上での「上位ブランチの取り込み」の状態を調べる（guard の例外判定用）
+function upstreamState(branch, cwd) {
+  const upper = cfg.baseInfo[branch]?.mergesTo;
+  if (!upper) return {};
+  const ok = (a) => { try { return run("git", a, { cwd, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
+  const merging = ok(["rev-parse", "-q", "--verify", "MERGE_HEAD"]) !== null;
+  // 未 push のコミットがあり、そのうち上位に無い（=自前の）通常コミットが無ければ、取り込みだけの状態
+  const ahead = ok(["rev-list", `origin/${branch}..HEAD`]);
+  const own = ok(["rev-list", "--no-merges", `origin/${branch}..HEAD`, `^origin/${upper}`]);
+  return { merging, synced: !!ahead && own === "" };
+}
+
 // PreToolUse フック: stdin の JSON を判定し、拒否時のみ deny を JSON で返す（Claude Code / Codex 共通形式）
 function hook() {
   let input = {};
@@ -183,7 +195,7 @@ function hook() {
   try {
     branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: input.cwd ?? process.cwd(), stdio: ["ignore", "pipe", "ignore"] });
   } catch {}
-  const what = judge(command, branch, cfg);
+  const what = judge(command, branch, cfg, upstreamState(branch, input.cwd ?? process.cwd()));
   if (!what) return;
   console.log(JSON.stringify({
     hookSpecificOutput: {
