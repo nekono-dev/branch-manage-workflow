@@ -64,13 +64,46 @@ function checkCreation(created, branch, cfg) {
   return `branch "${created.name}" cut from ${start} must be named "${prefix}*"`;
 }
 
+// 例外: 下位の起点（mergesTo を持つ。例: develop）が上位の起点（例: main）を取り込む操作は許可する。
+// 競合の解消は起点上でエージェントが手作業で行う。許可するのは次の3つだけ
+//  - git merge <上位> / --continue / --abort（--abort は取り込みの中止）
+//  - 取り込み中（ctx.merging）の git commit
+//  - 取り込みだけを含む状態（ctx.synced）での、その起点自身への通常の push
+const VALUE_FLAGS = new Set(["-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "--strategy-option"]);
+function isUpstreamSync(sub, args, branch, cfg, ctx) {
+  const upper = cfg.baseInfo?.[branch]?.mergesTo;
+  if (!upper) return false;
+  const pos = [];
+  for (let i = 0; i < args.length; i++) {
+    if (VALUE_FLAGS.has(args[i])) {
+      // 引用符つきの値は空白で分割されているので、閉じるトークンまで飛ばす
+      const q = args[i + 1]?.[0];
+      i++;
+      if ((q === "'" || q === '"') && !(args[i].length > 1 && args[i].endsWith(q))) while (i + 1 < args.length && !args[i].endsWith(q)) i++;
+    } else if (!args[i].startsWith("-")) pos.push(args[i]);
+  }
+  if (sub === "merge") {
+    if (args.some((a) => a === "--continue" || a === "--abort")) return true;
+    const ok = [upper, `origin/${upper}`, `refs/heads/${upper}`, `refs/remotes/origin/${upper}`];
+    return pos.length === 1 && ok.includes(pos[0]);
+  }
+  if (sub === "commit") return !!ctx.merging;
+  if (sub === "push") {
+    if (!ctx.synced || args.some((a) => a === "-f" || a.startsWith("--force") || a.startsWith("+") || a.includes(":+"))) return false;
+    if (pushTargetsBase(args, cfg.bases.filter((b) => b !== branch))) return false;
+    return pos.every((a, i) => (i === 0 && a === "origin") || a === branch || a === `HEAD:${branch}` || a === `HEAD:refs/heads/${branch}`);
+  }
+  return false;
+}
+
 /**
  * @param {string} command 実行しようとするシェルコマンド
  * @param {string} branch 現在のブランチ名
  * @param {{bases: string[], baseInfo: Record<string, {prefix: string}>}} cfg 設定（起点ブランチと接頭辞）
+ * @param {{merging?: boolean, synced?: boolean}} [ctx] 現在の git の状態（取り込み中か、上位の取り込みだけを含むか）
  * @returns {string|null} 拒否理由（許可なら null）
  */
-export function judge(command, branch, cfg) {
+export function judge(command, branch, cfg, ctx = {}) {
   const { bases } = cfg;
   const onBase = bases.includes(branch);
   for (const seg of splitSegments(command)) {
@@ -78,6 +111,7 @@ export function judge(command, branch, cfg) {
     if (t[0] === "gh" && t[1] === "pr" && t[2] === "merge") return "gh pr merge";
     if (t[0] !== "git") continue;
     const { sub, args } = gitSub(t);
+    if (onBase && isUpstreamSync(sub, args, branch, cfg, ctx)) continue;
     if (sub === "push" && (pushTargetsBase(args, bases) || (onBase && !args.some((a) => !a.startsWith("-") && a !== "origin"))))
       return `git push to ${bases.join("/")}`;
     if (onBase && ["merge", "commit", "cherry-pick", "push"].includes(sub)) return `git ${sub} on ${branch}`;

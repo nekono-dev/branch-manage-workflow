@@ -69,3 +69,34 @@ const allow = [
 
 for (const [c, b] of deny) test(`deny: ${c} @${b}`, () => assert.ok(judge(c, b, BASES)));
 for (const [c, b] of allow) test(`allow: ${c} @${b}`, () => assert.equal(judge(c, b, BASES), null));
+
+// 例外: 下位の起点が上位の起点を取り込む操作
+const UP = {
+  bases: ["main", "develop"],
+  baseInfo: { main: { prefix: "fix/", mergesTo: null }, develop: { prefix: "dev/", mergesTo: "main" } },
+};
+test("下位の起点は上位の起点を取り込める", () => {
+  for (const c of ["git merge main", "git merge origin/main", "git merge --no-edit origin/main", "git merge -m 'x y' main", "git merge --continue", "git merge --abort"])
+    assert.equal(judge(c, "develop", UP), null, c);
+  assert.equal(judge("git commit -m x", "develop", UP, { merging: true }), null);
+  assert.equal(judge("git push", "develop", UP, { synced: true }), null);
+  assert.equal(judge("git push origin develop", "develop", UP, { synced: true }), null);
+  assert.equal(judge("git push origin HEAD:develop", "develop", UP, { synced: true }), null);
+});
+test("取り込みの例外は他の操作に広がらない", () => {
+  for (const [c, b, ctx] of [
+    ["git merge dev/x", "develop", {}],
+    ["git merge main dev/x", "develop", {}],
+    ["git merge develop", "main", {}], // 上位が下位を取り込むのは対象外
+    ["git commit -m x", "develop", {}],
+    ["git commit -m x", "develop", { merging: false, synced: true }],
+    ["git push", "develop", {}],
+    ["git push --force origin develop", "develop", { synced: true }],
+    ["git push origin +develop", "develop", { synced: true }],
+    ["git push origin develop main", "develop", { synced: true }],
+    ["git push origin HEAD:main", "develop", { synced: true }],
+    ["git push", "main", { synced: true }],
+    ["git cherry-pick abc", "develop", { merging: true }],
+  ])
+    assert.ok(judge(c, b, UP, ctx), `${c} on ${b}`);
+});
