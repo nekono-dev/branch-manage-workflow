@@ -1,17 +1,19 @@
 # ブランチ運用
 
-作業は起点ブランチごとに決まった接頭辞の作業ブランチで行い、その起点への PR で取り込みます。ある起点から作るブランチは、その起点の接頭辞で始めなければなりません（エージェントのフックでも強制されます）。起点ブランチへ直接コミット・マージ・push はしません。一方、作業ブランチ同士の結合は自由です（たとえば `fix/` のブランチを `dev/` のブランチへマージして構いません）。
+ブランチごとに、切り出し元（親）、直接変更してよいか、取り込み方（PR を作るか）が決まっています。保護されたブランチへは直接コミット・マージ・push をしません（エージェントのフックでも強制されます）。名前が決まったパターン（たとえば `dev/*`）のブランチは、その親からだけ切れます。直接コミットする枝（PR を作らないもの）を、別の直接コミットする枝から切ることはできません。一方、作業ブランチ同士の結合は自由です（たとえば `fix/` のブランチを `dev/` のブランチへマージして構いません）。
 
-## 起点ブランチ
+## ブランチ一覧
 
-| ブランチ | 役割 | 作業の起点にできる | 作業ブランチの接頭辞 | 反映先 |
+| ブランチ | 役割 | 保護（直接変更不可） | 親（切り出し元・PR の宛先） | finish での PR |
 |---|---|---|---|---|
-| `develop` | 統合ブランチ | はい（既定） | `dev/*` | `main` |
-| `main` | リリース | はい | `fix/*` | - |
+| `main` | リリース | はい | - | - |
+| `develop` | 統合ブランチ | はい | `main` | - |
+| `dev/*`（start の既定） | - | いいえ | `develop` | 必ず作る |
+| `fix/*` | - | いいえ | `main` | 必ず作る |
 
 ## ブランチ関係図
 
-各線がブランチ、丸がコミット、合流が PR によるマージです（作業ブランチは例）。
+各線がブランチ、丸がコミット、合流が PR によるマージです（パターンのブランチは例）。
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"background":"#ffffff","lineColor":"#000000","primaryColor":"#ffffff","secondaryColor":"#ffffff","tertiaryColor":"#ffffff","mainBkg":"#ffffff","commitLabelColor":"#000000","commitLabelBackground":"#ffffff","tagLabelColor":"#000000","tagLabelBackground":"#ffffff","tagLabelBorder":"#000000","git0":"#000000","gitInv0":"#ffffff","gitBranchLabel0":"#ffffff","git1":"#000000","gitInv1":"#ffffff","gitBranchLabel1":"#ffffff","git2":"#000000","gitInv2":"#ffffff","gitBranchLabel2":"#ffffff","git3":"#000000","gitInv3":"#ffffff","gitBranchLabel3":"#ffffff","git4":"#000000","gitInv4":"#ffffff","gitBranchLabel4":"#ffffff","git5":"#000000","gitInv5":"#ffffff","gitBranchLabel5":"#ffffff","git6":"#000000","gitInv6":"#ffffff","gitBranchLabel6":"#ffffff","git7":"#000000","gitInv7":"#ffffff","gitBranchLabel7":"#ffffff"},"themeCSS":".arrow{stroke-width:2px !important}.commit{stroke-width:2px !important}.branchLabelBkg{fill:#fff !important;stroke:#000 !important;stroke-width:1.5px !important}.branch-label0{fill:#000 !important}.branch-label1{fill:#000 !important}.branch-label2{fill:#000 !important}.branch-label3{fill:#000 !important}.branch-label4{fill:#000 !important}.branch-label5{fill:#000 !important}.branch-label6{fill:#000 !important}.branch-label7{fill:#000 !important}","gitGraph":{"mainBranchName":"main","showCommitLabel":false}}}%%
@@ -21,26 +23,27 @@ gitGraph
   branch "develop"
   checkout "develop"
   commit
-  branch "dev/for-develop"
-  checkout "dev/for-develop"
+  checkout "develop"
+  branch "dev/example"
+  checkout "dev/example"
   commit
   commit
   checkout "develop"
-  merge "dev/for-develop" tag: "PR"
+  merge "dev/example" tag: "PR"
   checkout "main"
   merge "develop" tag: "PR"
-  branch "fix/for-main"
-  checkout "fix/for-main"
+  checkout "main"
+  branch "fix/example"
+  checkout "fix/example"
   commit
   commit
   checkout "main"
-  merge "fix/for-main" tag: "PR"
+  merge "fix/example" tag: "PR"
 ```
 
 ## 手順
 
-1. 作業を始める: `node .branch-manage-workflow/bmw.mjs start <名前> [--base <起点>]`（起点を省略すると `develop`）
-2. `.worktree/<名前>` で作業してコミットする
-3. 終える: `node .branch-manage-workflow/bmw.mjs finish`（起点への PR が作られ、worktree が片付く）
-4. PR 後に追加の作業が必要になったら: `node .branch-manage-workflow/bmw.mjs resume <名前>`
-5. 反映先（たとえば `main`）の変更を起点（たとえば `develop`）へ取り込む: 作業ブランチを作らず、起点上で `git merge main` → 競合があれば手作業で解消して `git commit` → `git push`。この操作だけはフックが許可します（反映先の取り込みだけを含む場合に限る）。
+1. 作業場所を用意する: `node .branch-manage-workflow/bmw.mjs start <名前>`。短縮名は既定の `dev/*` として扱い（`dev/<名前>`）、別の種類は完全名で指定する（例: `start fix/<名前>`）。ブランチが既にあれば開き直して作業を再開し、なければ親から新しく切る
+2. `.worktree/<ブランチ名の / を - にした名前>` で作業してコミットする
+3. 終える: `node .branch-manage-workflow/bmw.mjs finish`。push し、PR が必須のブランチは親への PR を作ります（PR が任意のブランチは `--pr` を付けたときだけ、PR を作らない種類は push のみ）。最後に worktree を片付けます。ブランチ自体は残る
+4. 保護されたブランチが親を持つ場合（たとえば `develop` と `main`）、親の変更を取り込む: 作業ブランチを作らず、そのブランチ上で `git merge <親>` → 競合があれば手作業で解消して `git commit` → `git push`。この操作だけはフックが許可します（親の取り込みだけを含む場合に限る）。

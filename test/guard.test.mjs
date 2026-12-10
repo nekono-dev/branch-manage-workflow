@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { parseConfig } from "../src/config.mjs";
 import { judge } from "../src/guard.mjs";
 
-const BASES = {
-  bases: ["main", "develop"],
-  baseInfo: { main: { prefix: "fix/" }, develop: { prefix: "dev/" } },
-};
+// main / develop は保護。dev/* は develop、fix/* と release/* は main から切る
+const CFG = parseConfig({
+  default: "dev/*",
+  branches: {
+    main: { protected: true },
+    develop: { parent: "main", protected: true },
+    "dev/*": { parent: "develop" },
+    "fix/*": { parent: "main" },
+    "release/*": { parent: "main", pr: "none" },
+  },
+});
 const deny = [
   ["git merge dev/x", "main"],
   ["git commit -m x", "main"],
@@ -16,13 +24,14 @@ const deny = [
   ["git push origin HEAD:main", "dev/x"],
   ["git push origin +dev/x:refs/heads/main", "dev/x"],
   ["git push --force origin main", "dev/x"],
+  ["git push origin :main", "dev/x"],
   ["gh pr merge 3 --squash", "dev/x"],
   ["echo hi && git push origin main", "dev/x"],
   ["FOO=1 git commit -m x", "main"],
   ["git commit -m x", "develop"],
   ["git push origin develop", "dev/x"],
   ["git merge dev/x", "develop"],
-  // 起点ごとの接頭辞を外れたブランチ作成
+  // 親の接頭辞（パターン）から外れたブランチ作成
   ["git checkout -b dev/x main", "dev/y"],
   ["git checkout -b dev/x", "main"],
   ["git switch -c fix/x develop", "dev/y"],
@@ -32,6 +41,17 @@ const deny = [
   ["git worktree add -b dev/x ../x main", "dev/y"],
   ["git worktree add -b fix/x ../x", "develop"],
   ["git checkout -b dev/x HEAD", "main"],
+  // 直接コミット型（release/*）は親（main）からしか切れない
+  ["git checkout -b release/v1 develop", "dev/y"],
+  ["git checkout -b release/v1.1 release/v1", "release/v1"],
+  ["git checkout -b release/v1.1", "release/v1"],
+  ["git switch -c release/v1 dev/y", "dev/y"],
+  ["git branch release/v1 HEAD", "dev/y"],
+  // 直接コミット型への強制 push は拒否
+  ["git push --force origin release/v1", "dev/y"],
+  ["git push -f", "release/v1"],
+  ["git push origin +release/v1", "dev/y"],
+  ["git push --force-with-lease origin release/v1", "release/v1"],
 ];
 const allow = [
   ["git status", "main"],
@@ -45,10 +65,13 @@ const allow = [
   ["gh pr create --base main", "dev/x"],
   ["node bin/bmw.mjs start foo", "main"],
   ["echo git push origin main", "dev/x"],
-  // 正しい接頭辞、起点以外からの作成、作成でない branch 操作
+  // 正しい親からのブランチ作成、親以外の（固定名でない）起点、作成でない branch 操作
   ["git checkout -b fix/x main", "dev/y"],
   ["git switch -c dev/x develop", "main"],
   ["git switch -c dev/x origin/develop", "main"],
+  ["git checkout -b release/v1 main", "dev/y"],
+  ["git checkout -b release/v1 origin/main", "dev/y"],
+  ["git switch -c release/v2", "main"],
   ["git checkout -b feature/x dev/y", "dev/y"],
   ["git branch -d dev/x", "main"],
   ["git branch --list", "main"],
@@ -56,7 +79,7 @@ const allow = [
   ["git checkout dev/x", "main"],
   ["git worktree add ../x dev/x", "main"],
   ["git worktree add -b fix/x ../x main", "dev/y"],
-  // 作業ブランチ同士の結合は止めない（fix/ を dev/ へ、dev/ を fix/ へ）
+  // 作業ブランチ同士の結合は止めない
   ["git merge fix/x", "dev/y"],
   ["git merge --no-ff fix/x", "dev/y"],
   ["git merge dev/y", "fix/x"],
@@ -65,29 +88,34 @@ const allow = [
   ["git checkout -b dev/z fix/x", "dev/y"],
   ["git switch -c dev/z fix/x", "fix/x"],
   ["git push origin dev/y", "dev/y"],
+  ["git push --force-with-lease origin dev/y", "dev/y"], // 作業ブランチの force push は止めない
+  // 直接コミット型（release/*）は直接 commit / merge / push できる
+  ["git commit -m x", "release/v1"],
+  ["git cherry-pick abc", "release/v1"],
+  ["git merge fix/x", "release/v1"],
+  ["git push", "release/v1"],
+  ["git push origin release/v1", "dev/y"],
+  ["git push -u origin release/v1", "release/v1"],
+  ["git push origin HEAD:release/v1", "dev/y"],
 ];
 
-for (const [c, b] of deny) test(`deny: ${c} @${b}`, () => assert.ok(judge(c, b, BASES)));
-for (const [c, b] of allow) test(`allow: ${c} @${b}`, () => assert.equal(judge(c, b, BASES), null));
+for (const [c, b] of deny) test(`deny: ${c} @${b}`, () => assert.ok(judge(c, b, CFG)));
+for (const [c, b] of allow) test(`allow: ${c} @${b}`, () => assert.equal(judge(c, b, CFG), null));
 
-// 例外: 下位の起点が上位の起点を取り込む操作
-const UP = {
-  bases: ["main", "develop"],
-  baseInfo: { main: { prefix: "fix/", mergesTo: null }, develop: { prefix: "dev/", mergesTo: "main" } },
-};
-test("下位の起点は上位の起点を取り込める", () => {
+// 例外: 保護されたブランチが自分の親を取り込む操作（develop が main を取り込む）
+test("保護ブランチは親を取り込める", () => {
   for (const c of ["git merge main", "git merge origin/main", "git merge --no-edit origin/main", "git merge -m 'x y' main", "git merge --continue", "git merge --abort"])
-    assert.equal(judge(c, "develop", UP), null, c);
-  assert.equal(judge("git commit -m x", "develop", UP, { merging: true }), null);
-  assert.equal(judge("git push", "develop", UP, { synced: true }), null);
-  assert.equal(judge("git push origin develop", "develop", UP, { synced: true }), null);
-  assert.equal(judge("git push origin HEAD:develop", "develop", UP, { synced: true }), null);
+    assert.equal(judge(c, "develop", CFG), null, c);
+  assert.equal(judge("git commit -m x", "develop", CFG, { merging: true }), null);
+  assert.equal(judge("git push", "develop", CFG, { synced: true }), null);
+  assert.equal(judge("git push origin develop", "develop", CFG, { synced: true }), null);
+  assert.equal(judge("git push origin HEAD:develop", "develop", CFG, { synced: true }), null);
 });
 test("取り込みの例外は他の操作に広がらない", () => {
   for (const [c, b, ctx] of [
     ["git merge dev/x", "develop", {}],
     ["git merge main dev/x", "develop", {}],
-    ["git merge develop", "main", {}], // 上位が下位を取り込むのは対象外
+    ["git merge develop", "main", {}], // 親が子を取り込むのは対象外
     ["git commit -m x", "develop", {}],
     ["git commit -m x", "develop", { merging: false, synced: true }],
     ["git push", "develop", {}],
@@ -98,5 +126,13 @@ test("取り込みの例外は他の操作に広がらない", () => {
     ["git push", "main", { synced: true }],
     ["git cherry-pick abc", "develop", { merging: true }],
   ])
-    assert.ok(judge(c, b, UP, ctx), `${c} on ${b}`);
+    assert.ok(judge(c, b, CFG, ctx), `${c} on ${b}`);
+});
+
+test("protected の既定は false なので、保護しない設定なら固定名にも直接コミットできる", () => {
+  const cfg = parseConfig({ branches: { main: { protected: true }, develop: { parent: "main", pr: "optional" }, "dev/*": { parent: "develop" } } });
+  assert.equal(judge("git commit -m x", "develop", cfg), null);
+  assert.equal(judge("git push origin develop", "dev/x", cfg), null);
+  assert.ok(judge("git push --force origin develop", "dev/x", cfg)); // 直接コミット型への強制 push は拒否
+  assert.ok(judge("git commit -m x", "main", cfg));
 });
