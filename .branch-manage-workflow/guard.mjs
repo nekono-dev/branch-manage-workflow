@@ -94,7 +94,7 @@ function isUpstreamSync(sub, args, branch, cfg, ctx) {
       const q = args[i + 1]?.[0];
       i++;
       if ((q === "'" || q === '"') && !(args[i].length > 1 && args[i].endsWith(q))) while (i + 1 < args.length && !args[i].endsWith(q)) i++;
-    } else if (!args[i].startsWith("-")) pos.push(args[i]);
+    } else if (!args[i].startsWith("-") && !/^\d*[<>]/.test(args[i])) pos.push(args[i]); // リダイレクト（2>&1 等）は引数ではない
   }
   if (sub === "merge") {
     if (args.some((a) => a === "--continue" || a === "--abort")) return true;
