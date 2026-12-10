@@ -110,6 +110,8 @@ test("保護ブランチは親を取り込める", () => {
   assert.equal(judge("git push", "develop", CFG, { synced: true }), null);
   assert.equal(judge("git push origin develop", "develop", CFG, { synced: true }), null);
   assert.equal(judge("git push origin HEAD:develop", "develop", CFG, { synced: true }), null);
+  assert.equal(judge("git push origin develop 2>&1", "develop", CFG, { synced: true }), null); // リダイレクトは引数ではない
+  assert.equal(judge("git merge origin/main 2>&1", "develop", CFG), null);
 });
 test("取り込みの例外は他の操作に広がらない", () => {
   for (const [c, b, ctx] of [
