@@ -1,5 +1,6 @@
 // PreToolUse 用の判定ロジック（純粋関数）。入出力は持たない。
-// 保護ブランチへの直接マージ・コミット・push を招くコマンドを検出し、拒否理由を返す。
+// 保護ブランチへの直接マージ・コミット・push、および設定に反するブランチ作成を招くコマンドを検出し、拒否理由を返す。
+import { isDirectType, resolveBranch } from "./config.mjs";
 
 // コマンド文字列を ; && || | 改行で分割する（引用符内は考慮しない簡易実装）
 const splitSegments = (cmd) => cmd.split(/&&|\|\||[;|\n]/).map((s) => s.trim()).filter(Boolean);
@@ -23,9 +24,15 @@ function gitSub(tokens) {
   return { sub: tokens[i], args: tokens.slice(i + 1) };
 }
 
-// push の宛先が保護ブランチか（main / HEAD:main / refs/heads/main / +main / :main 削除含む）
-const pushTargetsBase = (args, bases) =>
-  args.some((a) => !a.startsWith("-") && bases.some((base) => [base, `refs/heads/${base}`].some((b) => a === b || a.endsWith(`:${b}`) || a === `+${b}`)));
+// push の宛先ブランチ名（main / HEAD:main / refs/heads/main / +main / :main 削除 のいずれからも宛先名を取り出す）
+const pushDest = (a) => {
+  const s = a.replace(/^\+/, "");
+  return (s.includes(":") ? s.slice(s.lastIndexOf(":") + 1) : s).replace(/^refs\/heads\//, "");
+};
+// push の宛先のうち、条件に合う設定のブランチを返す（except は対象外にするブランチ名）
+const pushTargets = (args, cfg, pred, except) =>
+  args.filter((a) => !a.startsWith("-")).map(pushDest).filter((d) => d !== except && resolveBranch(cfg, d) && pred(resolveBranch(cfg, d)));
+const isForce = (args) => args.some((a) => a === "-f" || a.startsWith("--force") || a.startsWith("+") || a.includes(":+"));
 
 // ブランチを作成するコマンドから { name, start } を取り出す（作成でなければ null）。start は未指定なら null
 function createdBranch(sub, args) {
@@ -55,23 +62,30 @@ function createdBranch(sub, args) {
 
 const normalizeRef = (r) => r.replace(/^refs\/(heads|remotes\/origin)\//, "").replace(/^origin\//, "");
 
-// 起点ブランチから作るブランチは、その起点の接頭辞で始まっていなければならない
+// ブランチ作成の規則:
+//  - 固定名のブランチ（main 等）から切るなら、名前はその親を持つ設定（dev/* 等）に一致しなければならない
+//  - 直接コミット型のパターン（release/* 等）は、親からしか切れない（作業ブランチ等から切るのは不可）
 function checkCreation(created, branch, cfg) {
-  const start = created.start && created.start !== "HEAD" ? normalizeRef(created.start) : branch;
-  if (!cfg.bases.includes(start)) return null; // 起点以外から作るブランチは対象外
-  const prefix = cfg.baseInfo[start].prefix;
-  if (created.name.startsWith(prefix)) return null;
-  return `branch "${created.name}" cut from ${start} must be named "${prefix}*"`;
+  const startName = created.start && created.start !== "HEAD" ? normalizeRef(created.start) : branch;
+  const startEntry = cfg.branches[startName]; // 固定名でなければ undefined（作業ブランチ等から切るのは原則自由）
+  const entry = resolveBranch(cfg, created.name);
+  if (startEntry) {
+    if (entry?.parent === startName) return null;
+    const names = Object.values(cfg.branches).filter((e) => e.parent === startName).map((e) => e.key);
+    return `branch "${created.name}" cut from ${startName} must be named ${names.length ? names.map((n) => `"${n}"`).join(" or ") : "(none allowed)"}`;
+  }
+  if (entry?.pattern && isDirectType(entry) && entry.parent) return `branch "${created.name}" matches "${entry.key}" and must be cut from ${entry.parent}`;
+  return null;
 }
 
-// 例外: 下位の起点（mergesTo を持つ。例: develop）が上位の起点（例: main）を取り込む操作は許可する。
-// 競合の解消は起点上でエージェントが手作業で行う。許可するのは次の3つだけ
+// 例外: 保護されたブランチ（例: develop）が自分の親（例: main）を取り込む操作は許可する。
+// 競合の解消は保護ブランチ上でエージェントが手作業で行う。許可するのは次の3つだけ
 //  - git merge <上位> / --continue / --abort（--abort は取り込みの中止）
 //  - 取り込み中（ctx.merging）の git commit
 //  - 取り込みだけを含む状態（ctx.synced）での、その起点自身への通常の push
 const VALUE_FLAGS = new Set(["-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "--strategy-option"]);
 function isUpstreamSync(sub, args, branch, cfg, ctx) {
-  const upper = cfg.baseInfo?.[branch]?.mergesTo;
+  const upper = cfg.branches[branch]?.parent;
   if (!upper) return false;
   const pos = [];
   for (let i = 0; i < args.length; i++) {
@@ -90,7 +104,7 @@ function isUpstreamSync(sub, args, branch, cfg, ctx) {
   if (sub === "commit") return !!ctx.merging;
   if (sub === "push") {
     if (!ctx.synced || args.some((a) => a === "-f" || a.startsWith("--force") || a.startsWith("+") || a.includes(":+"))) return false;
-    if (pushTargetsBase(args, cfg.bases.filter((b) => b !== branch))) return false;
+    if (pushTargets(args, cfg, (e) => e.protected, branch).length) return false;
     return pos.every((a, i) => (i === 0 && a === "origin") || a === branch || a === `HEAD:${branch}` || a === `HEAD:refs/heads/${branch}`);
   }
   return false;
@@ -99,22 +113,27 @@ function isUpstreamSync(sub, args, branch, cfg, ctx) {
 /**
  * @param {string} command 実行しようとするシェルコマンド
  * @param {string} branch 現在のブランチ名
- * @param {{bases: string[], baseInfo: Record<string, {prefix: string}>}} cfg 設定（起点ブランチと接頭辞）
- * @param {{merging?: boolean, synced?: boolean}} [ctx] 現在の git の状態（取り込み中か、上位の取り込みだけを含むか）
+ * @param {import("./config.mjs").Config} cfg 設定（parseConfig / loadConfig の戻り値）
+ * @param {{merging?: boolean, synced?: boolean}} [ctx] 現在の git の状態（取り込み中か、親の取り込みだけを含むか）
  * @returns {string|null} 拒否理由（許可なら null）
  */
 export function judge(command, branch, cfg, ctx = {}) {
-  const { bases } = cfg;
-  const onBase = bases.includes(branch);
+  const here = resolveBranch(cfg, branch);
+  const onProtected = !!here?.protected;
   for (const seg of splitSegments(command)) {
     const t = tokenize(seg);
     if (t[0] === "gh" && t[1] === "pr" && t[2] === "merge") return "gh pr merge";
     if (t[0] !== "git") continue;
     const { sub, args } = gitSub(t);
-    if (onBase && isUpstreamSync(sub, args, branch, cfg, ctx)) continue;
-    if (sub === "push" && (pushTargetsBase(args, bases) || (onBase && !args.some((a) => !a.startsWith("-") && a !== "origin"))))
-      return `git push to ${bases.join("/")}`;
-    if (onBase && ["merge", "commit", "cherry-pick", "push"].includes(sub)) return `git ${sub} on ${branch}`;
+    if (onProtected && isUpstreamSync(sub, args, branch, cfg, ctx)) continue;
+    if (sub === "push") {
+      const noTarget = !args.some((a) => !a.startsWith("-") && a !== "origin"); // git push / git push origin など宛先なし
+      const prot = pushTargets(args, cfg, (e) => e.protected);
+      if (prot.length || (onProtected && noTarget)) return `git push to protected branch ${(prot[0]?.key ?? branch)}`;
+      // 直接コミット型（release/* 等）への強制 push は履歴を書き換えるので拒否する
+      if (isForce(args) && (pushTargets(args, cfg, isDirectType).length || (noTarget && here && isDirectType(here)))) return `force push to direct branch`;
+    }
+    if (onProtected && ["merge", "commit", "cherry-pick", "push"].includes(sub)) return `git ${sub} on protected branch ${branch}`;
     const created = createdBranch(sub, args);
     const bad = created && checkCreation(created, branch, cfg);
     if (bad) return bad;
@@ -123,4 +142,4 @@ export function judge(command, branch, cfg, ctx = {}) {
 }
 
 export const denyMessage = (what, tool) =>
-  `blocked: ${what}. Use \`node ${tool} start <name> [--base <branch>]\` (it creates the correctly named branch and a worktree), commit there, then \`node ${tool} finish\` to open a PR. Do not change base branches directly.`;
+  `blocked: ${what}. Use \`node ${tool} start <name>\` (a short name uses the default series; a full name such as release/v1 picks the series; it creates the correctly named branch and a worktree), commit there, then \`node ${tool} finish\` (opens a PR when the branch requires one). Do not change protected branches directly.`;

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// branch-manage-workflow 最小CLI: start / finish / resume / hook / install / manual
+// branch-manage-workflow 最小CLI: start / finish / hook / install / manual
 // 出力はエージェントが読むためトークン効率の良い英語で統一する
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
-import { INITIAL_CONFIG, loadConfig } from "./config.mjs";
+import { INITIAL_CONFIG, loadConfig, resolveBranch } from "./config.mjs";
 import { addHook } from "./install.mjs";
 import { manual } from "./manual.mjs";
 
@@ -19,7 +19,6 @@ const die = (msg) => {
 
 // 元の作業コピー（メインworktree）のルート
 const gitRoot = () => path.resolve(run("git", ["rev-parse", "--git-common-dir"]), "..");
-const wtDir = (name) => path.join(gitRoot(), ".worktree", name);
 const SELF = fileURLToPath(import.meta.url);
 const DIR = ".branch-manage-workflow"; // 導入先リポジトリ内の配備ディレクトリ
 const SCRIPTS = ["bmw.mjs", "guard.mjs", "install.mjs", "config.mjs", "manual.mjs"];
@@ -31,30 +30,16 @@ try {
 } catch (e) {
   die(e.message);
 }
-const prefixOf = (base) => cfg.baseInfo[base].prefix; // 起点ごとの作業ブランチ接頭辞
-// 作業ブランチから起点を決める: start 時の記録を優先し、なければ接頭辞が一致する起点
-const baseOfBranch = (branch, cwd) => {
-  const rec = recordedBase(branch, cwd);
-  return rec || cfg.bases.find((b) => branch.startsWith(prefixOf(b))) || "";
-};
-
-// --base <branch> を引数から取り出す
-function takeBase(args) {
-  const i = args.indexOf("--base");
-  if (i < 0) return [args, undefined];
-  const base = args[i + 1];
-  if (!base) die("--base requires a branch name");
-  return [args.filter((_, j) => j !== i && j !== i + 1), base];
+// start の引数からブランチ名を決める: 設定に該当する名前（固定名・dev/foo など）はそのまま、
+// 該当しない短縮名は default のパターンの接頭辞を付ける
+function branchNameOf(arg) {
+  if (resolveBranch(cfg, arg)) return arg;
+  const def = cfg.default && cfg.branches[cfg.default];
+  if (arg.includes("/") || !def) die(`"${arg}" matches no entry of branches${def ? "" : " (and default is not set)"}; configured: ${Object.keys(cfg.branches).join(", ")}`);
+  return def.prefix + arg;
 }
-// 作業ブランチの起点は start 時に git config へ記録する（worktree 間で共有される）
-const baseKey = (branch) => `branch.${branch}.bmw-base`;
-const recordedBase = (branch, cwd) => {
-  try {
-    return run("git", ["config", "--get", baseKey(branch)], { cwd, stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    return "";
-  }
-};
+// worktree のディレクトリ名: ブランチ名の / を - にする（dev/foo → dev-foo）
+const wtDirOf = (branch) => path.join(gitRoot(), ".worktree", branch.replace(/\//g, "-"));
 
 // 元の作業コピーの Git 無視ファイルを worktree へコピーする（.env 等を使えるようにする）
 const SKIP = new Set([".worktree", "node_modules", ".git"]); // 再帰コピーや巨大ディレクトリを避ける
@@ -77,101 +62,95 @@ function copyIgnored(dest) {
   return copied;
 }
 
+// 指定ブランチを開いている worktree（メインの作業コピーを含む）のパス。なければ ""
+function checkedOutAt(branch, root) {
+  let cur = "";
+  for (const line of run("git", ["worktree", "list", "--porcelain"], { cwd: root }).split("\n")) {
+    if (line.startsWith("worktree ")) cur = line.slice(9);
+    else if (line === `branch refs/heads/${branch}`) return cur;
+  }
+  return "";
+}
+
+// 作業場所を用意する: ブランチがあれば開き（再開）、なければ親から新規に切る。出力は created / resumed
 function start(args) {
   const root = gitRoot();
-  const [[name], opt] = takeBase(args);
-  const BASE = opt ?? cfg.defaultBase;
-  if (!name) die("usage: bmw start <name> [--base <branch>]");
-  if (!cfg.bases.includes(BASE)) die(`base "${BASE}" is not configured (bases: ${cfg.bases.join(", ")})`);
-  const branch = prefixOf(BASE) + name;
-  const dir = wtDir(name);
-  if (existsSync(dir)) die(`already exists: ${dir}`);
-  // 分岐元は origin/BASE（なければローカルBASE）
-  let from = BASE;
-  try {
-    run("git", ["fetch", "origin", BASE], { cwd: root });
-    from = `origin/${BASE}`;
-  } catch {}
-  run("git", ["worktree", "add", "-b", branch, dir, from], { cwd: root });
-  run("git", ["config", baseKey(branch), BASE], { cwd: root });
-  const copied = copyIgnored(dir);
-  if (copied.length) console.error(`copied ignored: ${copied.join(", ")}`);
-  console.error(`base: ${BASE}`);
-  console.log(dir);
-}
-
-// PR 元のリモートブランチを取得し、作業ブランチに反映して worktree を再作成する
-function resume(args) {
-  const root = gitRoot();
-  const [[name], opt] = takeBase(args);
-  if (!name) die("usage: bmw resume <name> [--base <branch>]");
-  if (opt && !cfg.bases.includes(opt)) die(`base "${opt}" is not configured (bases: ${cfg.bases.join(", ")})`);
-  // 接頭辞は起点ごとに違う。--base がなければ、リモートに存在するブランチから特定する
-  const candidates = (opt ? [opt] : cfg.bases).map((b) => prefixOf(b) + name).filter((v, i, a) => a.indexOf(v) === i);
-  const found = opt
-    ? candidates
-    : candidates.filter((b) => {
-        try {
-          return !!run("git", ["ls-remote", "--heads", "origin", b], { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
-        } catch {
-          return false;
-        }
-      });
-  if (found.length > 1) die(`ambiguous: ${found.join(", ")}; specify --base`);
-  const branch = found[0] ?? candidates[0];
-  const dir = wtDir(name);
-  if (existsSync(dir)) die(`already exists: ${dir}`);
-  try {
-    run("git", ["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd: root, stdio: "pipe" });
-  } catch {
-    die(`remote branch not found: origin/${branch}`);
+  if (args.some((a) => a === "--base" || a === "--from")) die(`${args.find((a) => a.startsWith("--"))} was removed; pass the full branch name instead (e.g. dev/foo, release/v1)`);
+  const [name] = args;
+  if (!name) die("usage: bmw start <name|branch>");
+  const branch = branchNameOf(name);
+  const entry = resolveBranch(cfg, branch);
+  if (entry.protected) die(`${branch} is protected; start a branch cut from it (${Object.values(cfg.branches).filter((e) => e.parent === branch).map((e) => e.key).join(", ") || "none configured"})`);
+  const open = checkedOutAt(branch, root);
+  if (open) {
+    console.error(`resumed: ${branch} (already checked out)`);
+    return console.log(open);
   }
-  const ok = (args) => { try { run("git", args, { cwd: root }); return true; } catch { return false; } };
-  if (ok(["rev-parse", "--verify", "-q", `refs/heads/${branch}`])) {
-    if (ok(["merge-base", "--is-ancestor", branch, `origin/${branch}`])) {
-      run("git", ["branch", "-f", branch, `origin/${branch}`], { cwd: root }); // リモートが先行 → 追従
-    } else if (!ok(["merge-base", "--is-ancestor", `origin/${branch}`, branch])) {
-      die(`local ${branch} diverged from origin/${branch}; resolve manually`);
-    } // ローカルが先行している場合はそのまま使う
+  const dir = wtDirOf(branch);
+  if (existsSync(dir)) die(`already exists: ${dir}`);
+  const ok = (a) => { try { run("git", a, { cwd: root, stdio: "pipe" }); return true; } catch { return false; } };
+  const remote = ok(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+  const local = ok(["rev-parse", "--verify", "-q", `refs/heads/${branch}`]);
+  let state;
+  if (local) {
+    // リモートが先行していれば追従し、分岐していれば手作業を求める。ローカルが先行ならそのまま使う
+    if (remote && ok(["merge-base", "--is-ancestor", branch, `origin/${branch}`])) run("git", ["branch", "-f", branch, `origin/${branch}`], { cwd: root });
+    else if (remote && !ok(["merge-base", "--is-ancestor", `origin/${branch}`, branch])) die(`local ${branch} diverged from origin/${branch}; resolve manually`);
     run("git", ["worktree", "add", dir, branch], { cwd: root });
-  } else {
+    state = "resumed";
+  } else if (remote) {
     run("git", ["worktree", "add", "-b", branch, dir, `origin/${branch}`], { cwd: root });
+    state = "resumed";
+  } else {
+    // 新規: 親から切る（origin の最新を優先し、なければローカル）。親のない固定名は作れない
+    if (!entry.pattern || !entry.parent) die(`branch ${branch} does not exist and cannot be created (no parent)`);
+    const parent = entry.parent;
+    run("git", ["worktree", "add", "-b", branch, dir, ok(["fetch", "origin", parent]) ? `origin/${parent}` : parent], { cwd: root });
+    state = `created from ${parent}`;
   }
-  // 起点は既存 PR の比較先を優先し、なければ記録済み、なければ既定
-  let prBase = "";
-  try {
-    prBase = run("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "baseRefName", "--jq", ".[0].baseRefName // empty"], { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
-  } catch {}
-  const BASE = prBase || baseOfBranch(branch, root) || cfg.defaultBase;
-  run("git", ["config", baseKey(branch), BASE], { cwd: root });
-  console.error(`base: ${BASE}`);
+  console.error(`${state === "resumed" ? "resumed" : "created"}: ${branch}${state === "resumed" ? "" : ` (${state.slice(8)})`}`);
   const copied = copyIgnored(dir);
   if (copied.length) console.error(`copied ignored: ${copied.join(", ")}`);
   console.log(dir);
 }
 
-function finish(name) {
+// 取り込む: 居るブランチの設定に従う。PR は required なら必ず、optional は --pr のときだけ、none は作らない（push のみ）
+function finish(args) {
   const root = gitRoot();
-  const cwd = name ? wtDir(name) : process.cwd();
+  const flags = new Set(args.filter((a) => a.startsWith("--")));
+  const unknown = [...flags].filter((f) => f !== "--pr" && f !== "--no-pr");
+  if (unknown.length) die(`unknown option: ${unknown[0]}`);
+  const [name] = args.filter((a) => !a.startsWith("--"));
+  const cwd = name ? wtDirOf(branchNameOf(name)) : process.cwd();
   const branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd });
-  if (!baseOfBranch(branch, cwd)) die(`not a work branch (${cfg.bases.map((b) => prefixOf(b) + "*").join(", ")}): ${branch}`);
+  const entry = resolveBranch(cfg, branch);
+  if (!entry) die(`branch ${branch} matches no entry of branches (${Object.keys(cfg.branches).join(", ")})`);
+  if (entry.protected) die(`${branch} is protected; there is nothing to finish`);
+  if (flags.has("--pr") && flags.has("--no-pr")) die("--pr and --no-pr conflict");
+  if (flags.has("--no-pr") && entry.pr === "required") die(`${entry.key} requires a PR; --no-pr is not allowed`);
+  if (flags.has("--pr") && entry.pr === "none") die(`${entry.key} does not create PRs (pr: none)`);
+  const doPr = entry.pr === "required" || (entry.pr === "optional" && flags.has("--pr"));
+  if (doPr && !entry.parent) die(`${entry.key} has no parent to open a PR against`);
   if (run("git", ["status", "--porcelain"], { cwd })) die("uncommitted changes");
-  // PR の比較先は start 時に記録した起点（なければ既定の起点）
-  const BASE = baseOfBranch(branch, cwd);
-  console.error(`base: ${BASE}`);
   run("git", ["push", "-u", "origin", branch], { cwd });
-  // 同じ比較元・比較先のPRが既にあれば再利用（再試行できるように）
-  const existing = run("gh", ["pr", "list", "--head", branch, "--base", BASE, "--json", "url", "--jq", ".[0].url"], { cwd });
-  const url = existing || run("gh", ["pr", "create", "--base", BASE, "--head", branch, "--fill"], { cwd });
-  console.log(url);
-  // PR確認後に片付け（メインworktreeから実行）
-  run("git", ["worktree", "remove", cwd], { cwd: root });
-  console.error(`done: worktree removed. return to the original checkout: cd ${root}`);
+  if (doPr) {
+    // PR の宛先は親。同じ比較元・比較先のPRが既にあれば再利用（再試行できるように）
+    console.error(`base: ${entry.parent}`);
+    const existing = run("gh", ["pr", "list", "--head", branch, "--base", entry.parent, "--json", "url", "--jq", ".[0].url"], { cwd });
+    console.log(existing || run("gh", ["pr", "create", "--base", entry.parent, "--head", branch, "--fill"], { cwd }));
+  } else console.error(`pushed: ${branch} (no PR)`);
+  // .worktree 配下の作業場所だけ片付ける（メインの作業コピーや他の場所は残す）。ブランチは消さない
+  const rel = path.relative(path.join(root, ".worktree"), cwd);
+  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+    run("git", ["worktree", "remove", cwd], { cwd: root });
+    console.error(`done: worktree removed. return to the original checkout: cd ${root}`);
+  } else console.error("done: worktree kept (not under .worktree)");
 }
 
 // 起点ブランチ上での「上位ブランチの取り込み」の状態を調べる（guard の例外判定用）
 function upstreamState(branch, cwd) {
-  const upper = cfg.baseInfo[branch]?.mergesTo;
+  const e = resolveBranch(cfg, branch);
+  const upper = e?.protected ? e.parent : null;
   if (!upper) return {};
   const ok = (a) => { try { return run("git", a, { cwd, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
   const merging = ok(["rev-parse", "-q", "--verify", "MERGE_HEAD"]) !== null;
@@ -222,7 +201,7 @@ function install(target) {
   const cfgFile = path.join(dest, "config.json");
   if (!existsSync(cfgFile)) {
     writeFileSync(cfgFile, JSON.stringify(INITIAL_CONFIG, null, 2) + "\n");
-    console.log(`${DIR}/config.json: created (edit bases, defaultBase)`);
+    console.log(`${DIR}/config.json: created (edit branches, default)`);
   } else console.log(`${DIR}/config.json: kept`);
   // 配備先の設定からマニュアルを生成する（install と更新のたびに最新にする）。出力先は設定の manualFile（既定 docs/BRANCHES.md）
   let manualFile = "docs/BRANCHES.md";
@@ -268,9 +247,8 @@ function manualCmd(args) {
 
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === "start") start(process.argv.slice(3));
-else if (cmd === "finish") finish(arg);
-else if (cmd === "resume") resume(process.argv.slice(3));
+else if (cmd === "finish") finish(process.argv.slice(3));
 else if (cmd === "hook") hook();
 else if (cmd === "install") install(arg);
 else if (cmd === "manual") manualCmd(process.argv.slice(3));
-else die("usage: bmw <start|finish|resume|hook|install|manual> [name] [--base <branch>]");
+else die("usage: bmw <start|finish|hook|install|manual> [name] [--pr|--no-pr]");

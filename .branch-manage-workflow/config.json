@@ -1,7 +1,9 @@
 {
-  "bases": {
-    "develop": { "role": "統合ブランチ", "mergesTo": "main", "prefix": "dev/" },
-    "main": { "role": "リリース", "prefix": "fix/" }
-  },
-  "defaultBase": "develop"
+  "default": "dev/*",
+  "branches": {
+    "main": { "role": "リリース", "protected": true },
+    "develop": { "role": "統合ブランチ", "parent": "main", "pr": "optional" },
+    "dev/*": { "parent": "develop" },
+    "fix/*": { "parent": "main" }
+  }
 }
