@@ -1,6 +1,6 @@
 # branch-manage-workflow
 
-指定プレフィックス（既定 `dev/`）の作業ブランチを `.worktree/` 配下で運用し、PR 作成と片付けまでを共通 CLI で行う小さなツール。
+ブランチの種類（`dev/*`・`fix/*`・`release/*` など）ごとに、切り出し元・直接変更の可否・PR の要否を設定で決め、作業ブランチを `.worktree/` 配下で運用する小さなツール。作業場所の用意から PR 作成・片付けまでを `start` / `finish` の2コマンドで行う。
 
 ## 導入
 
@@ -21,7 +21,7 @@ npx -y github:nekono-dev/branch-manage-workflow install
 
 - `.branch-manage-workflow/` に `bmw.mjs` などを配備し、`.claude/settings.json` と `.codex/hooks.json` に PreToolUse フックを**追加**する（既存設定は保持、再実行しても重複しない。パス変更時のみ更新）。
 - フックは `node "$(git rev-parse --show-toplevel)/.branch-manage-workflow/bmw.mjs" hook` を呼ぶ（リポジトリ相対。worktree でも同じ形で解決される）。
-- **配備物とフック設定はコミットして `main` に入れる**。`start` は `origin/main` から worktree を作るため、`main` に無いと worktree にスクリプトが存在しない。
+- **配備物とフック設定はコミットして、新しい作業ブランチの親になるブランチ（`main` など）に入れる**。`start` は親の最新から worktree を作るため、親に無いと worktree にスクリプトが存在しない。
 - Node.js が見つからない環境では、フックは終了コード 2 で Bash 実行を止め、`node not found: bmw hook disabled` と表示する（フックが静かに無効化されるのを避けるため）。Node.js を入れれば解消する。
 - Codex はフックの信頼承認を手動で行う。
 
@@ -31,34 +31,62 @@ npx -y github:nekono-dev/branch-manage-workflow install
 
 ```json
 {
-  "bases": {
-    "develop": { "role": "統合ブランチ", "mergesTo": "main", "prefix": "dev/" },
-    "main": { "role": "リリース", "prefix": "fix/" }
-  },
-  "defaultBase": "develop"
+  "default": "dev/*",
+  "branches": {
+    "main":      { "role": "リリース", "protected": true },
+    "develop":   { "role": "統合ブランチ", "parent": "main", "protected": true },
+    "dev/*":     { "parent": "develop" },
+    "fix/*":     { "parent": "main" },
+    "release/*": { "role": "リリース版", "parent": "main", "pr": "none" }
+  }
 }
 ```
 
-`bases` は `["develop", "main"]` のような名前の配列でも書ける（役割と反映先は省略され、すべて軸として扱い、接頭辞は `dev/`）。
+`branches` のキーは固定名（`main`）か、末尾が `/*` のパターン（`dev/*`）。各ブランチの設定は次の4つだけで、**既定値はどのブランチでも同じ**。
 
-- `bases`: 起点にできるブランチ。`role` は説明、`mergesTo` は反映先（PR でマージされる先）で、ブランチ関係図に使う。反映先を持たないブランチが軸（`main` など）。ここに無い起点は `start` が拒否する。フックはこの全ブランチへの直接の merge / commit / push を拒否する。
-- `manualFile`: `install` が生成するマニュアルの出力先。省略すると `docs/BRANCHES.md`。
-- `defaultBase`: `--base` 省略時の起点（省略すると `bases` の先頭）。
-- `prefix`（`bases` の各要素）: その起点から切る作業ブランチの接頭辞。省略すると `dev/`。接頭辞は起点ごとにここで決める（トップレベルの `prefix` は廃止。残っているとエラーで案内する）。上の例では `develop` からは `dev/*`、`main` からは `fix/*` だけを切れる。
-- `start <名前> --base main` は `fix/<名前>` を作る。`resume <名前>` は `--base` がなければ、各起点の接頭辞のうちリモートに存在するブランチを選ぶ（複数あれば `--base` を求める）。
-- 起点は `start` 時に `git config branch.<ブランチ>.bmw-base` へ記録され、`finish` はそれを PR の比較先にする。`resume` は既存 PR の比較先から復元する。
+| キー | 意味 | 既定値 |
+|---|---|---|
+| `role` | 説明（マニュアル用） | なし |
+| `parent` | 切り出し元。`finish` の PR の宛先も兼ねる | なし（根のブランチは書かない） |
+| `protected` | 直接の commit・merge・cherry-pick・push を禁止する | `false` |
+| `pr` | `finish` で PR を作るか。`required`（必ず）/ `optional`（`--pr` を付けたときだけ）/ `none`（作らず push のみ） | `required` |
+
+ルートの他のキー: `default`（短縮名で `start` したときに使うパターン。`parent` を持つパターンであること）、`manualFile`（マニュアルの出力先。省略すると `docs/BRANCHES.md`）。
+
+次の設定は読み込み時にエラーになる。
+
+- パターンに `parent` が無い、`parent` が `branches` に無い／パターンを指す、`parent` が循環している。
+- パターン同士が重なる（`a/*` と `a/b/*`）、固定名がパターンに該当する（`dev/*` と `dev/x`）。
+- **直接コミット型**（`protected` でなく `pr` が `required` でない。例: 上の `release/*`）を、別の直接コミット型から切る。作業ブランチ（`pr: required`）はどの枝からでも切れる。
+- 旧形式のキー（`bases`・`defaultBase`・トップレベルの `prefix`）が残っている。
+
+運用の例:
+
+- `develop` を直接コミット可にして `main` への PR を任意にする: `"develop": { "parent": "main", "pr": "optional" }`（`protected` は書かない）。`finish --pr` のときだけ `main` への PR を作る。
+- 版ごとの `release/*` は `main` から切り、`main` へは戻さない: `"release/*": { "parent": "main", "pr": "none" }`。`release/v0.1.1` のような修正版は新しい枝にせず、`release/v0.1` に直接コミットしてタグを打つ。
 
 ## 使い方（最小の核）
 
-以下は導入先リポジトリでの使い方。
+以下は導入先リポジトリでの使い方。コマンドは `start` と `finish` の2つだけ。
 
 ```sh
-node .branch-manage-workflow/bmw.mjs start <名前> [--base <起点>]   # origin/<起点> （省略時は defaultBase）から dev/<名前> を作り .worktree/<名前> に worktree を作成
-# 元の作業コピーの Git 無視ファイル（.env 等）は worktree にコピーされる（node_modules・.worktree は除外）
-node .branch-manage-workflow/bmw.mjs finish [名前]   # push → 記録した起点への GitHub PR 作成（既存PRなら再利用）→ worktree を片付け
-node .branch-manage-workflow/bmw.mjs resume <名前>   # PR 元の dev/<名前> をリモートから取得して worktree を再作成
+node .branch-manage-workflow/bmw.mjs start <名前|ブランチ名>   # 作業場所を用意する（下記）
+node .branch-manage-workflow/bmw.mjs finish [名前] [--pr|--no-pr]   # push → 設定に応じて親への PR を作る → worktree を片付ける
 node --test test/*.test.mjs      # テスト（ツール本体のリポジトリで実行）
 ```
+
+| 段階 | 作業ブランチ（`pr: required`） | 直接コミット型（`release/*` など） |
+|---|---|---|
+| `start` | 親から新しい枝を切り `.worktree/` に worktree を作る。枝が既にあれば開き直して再開する | 同じ（新規なら親から切る。既存なら再開） |
+| 作業 | worktree で commit | worktree で commit（子ブランチは不要） |
+| `finish` | push して親への PR を作る（既存 PR は再利用） | push のみ（`pr: optional` なら `--pr` で PR を作る） |
+| 片付け | `.worktree/` 配下の worktree だけ削除。ブランチは残る | 同じ |
+
+- `start <名前>`: 設定に該当する名前（`dev/foo`・`release/v0.2` など。保護されたブランチはエラー）はそのまま使う。該当しない短縮名（`foo`）は `default` のパターンの接頭辞を付ける（`dev/foo`）。出力の `created` / `resumed` で、新規か再開かが分かる。ブランチが既にメインの作業コピーなどで開かれている場合は、新しい worktree を作らずそのパスを返す。
+- `finish`: `pr: required` のブランチで `--no-pr`、`pr: none` のブランチで `--pr` を付けるとエラー。保護されたブランチではエラー。worktree を片付けるのは `.worktree/` 配下のときだけ。
+- worktree のディレクトリ名はブランチ名の `/` を `-` にしたもの（`dev/foo` → `.worktree/dev-foo`）。
+- 元の作業コピーの Git 無視ファイル（`.env` 等）は worktree にコピーされる（`node_modules`・`.worktree` は除外）。
+- **破壊的変更**: `resume` と `--base` は廃止した。`start` が再開も兼ね、種類はブランチ名（`start fix/foo`）で指定する。
 
 ## マニュアル生成
 
@@ -67,15 +95,16 @@ node .branch-manage-workflow/bmw.mjs manual                    # 標準出力へ
 node .branch-manage-workflow/bmw.mjs manual --out docs/branches.md   # ファイルへ保存（エージェントを使わないメンバーへ配布）
 ```
 
-設定から、起点ブランチの表（役割・接頭辞・反映先）、ブランチ関係図（Mermaid の gitGraph。色を使わない黒の細線で、線がブランチ、丸がコミット、合流が PR によるマージ）、start/finish の手順を日本語で出力する。GitHub 上でそのまま図として描画される。
+設定から、ブランチの一覧（役割・保護・親・PR の要否）、ブランチ関係図（Mermaid の gitGraph。色を使わない黒の細線で、線がブランチ、丸がコミット、合流が PR によるマージ）、start/finish の手順を日本語で出力する。GitHub 上でそのまま図として描画される。
 
-PreToolUse フックは次を拒否して start/finish を案内する。
+PreToolUse フックは次を拒否して `start` / `finish` を案内する。
 
-- 起点ブランチ（設定の `bases`）への直接の merge / commit / cherry-pick / push、および `gh pr merge`
-- 起点の接頭辞に反するブランチ作成（`git checkout -b` / `git switch -c` / `git branch` / `git worktree add -b`）。例: `main` から `dev/x` を切る、`develop` から `fix/x` を切る。起点以外から作るブランチは対象外。
+- 保護されたブランチ（`protected: true`）への直接の merge / commit / cherry-pick / push、および `gh pr merge`
+- 直接コミット型のブランチ（`release/*` など）への強制 push。作業ブランチの強制 push は止めない。
+- 設定に反するブランチ作成（`git checkout -b` / `git switch -c` / `git branch` / `git worktree add -b`）。固定名のブランチから切る名前は、その親を持つ設定（`dev/*` など）に一致しなければならない。直接コミット型のパターンは親からしか切れない（例: `develop` から `release/x`、`release/v1` から `release/v1.1` は拒否）。親以外の（固定名でない）起点から切る作業ブランチは対象外。
 
-例外として、`mergesTo` を持つ起点（例: `develop`）が反映先（例: `main`）を取り込む操作は止めない。起点上で `git merge main`（`origin/main` 可）→ 競合があればエージェントが手作業で解消 → `git commit` → `git push` と進める。許可するのは、反映先のマージ（`--continue` / `--abort` 含む）、マージ中のコミット、反映先の取り込みだけを含む状態での、その起点自身への強制でない push のみ。ほかの変更を混ぜたコミットがある状態や `--force` は拒否される。
+例外として、保護されたブランチが自分の親を取り込む操作（例: `develop` が `main` を取り込む）は止めない。そのブランチ上で `git merge main`（`origin/main` 可）→ 競合があればエージェントが手作業で解消 → `git commit` → `git push` と進める。許可するのは、親のマージ（`--continue` / `--abort` 含む）、マージ中のコミット、親の取り込みだけを含む状態での、そのブランチ自身への強制でない push のみ。ほかの変更を混ぜたコミットがある状態や `--force` は拒否される。
 
-作業ブランチ同士の結合は止めない。`fix/` のブランチを `dev/` のブランチへマージする、`dev/` のブランチから `fix/` のブランチを切る、といった操作は許可される（フックが見るのは起点ブランチへの直接の変更と、起点から切るブランチの名前だけ）。Codex ではフックの信頼承認が別途必要。
+作業ブランチ同士の結合は止めない。`fix/` のブランチを `dev/` のブランチへマージする、`dev/` のブランチから `fix/` のブランチを切る、といった操作は許可される。Codex ではフックの信頼承認が別途必要。
 
 必要なもの: Node.js、git、GitHub CLI(`gh`)。

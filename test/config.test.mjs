@@ -3,30 +3,78 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { loadConfig } from "../src/config.mjs";
+import { INITIAL_CONFIG, isDirectType, loadConfig, parseConfig, resolveBranch } from "../src/config.mjs";
 
 const dirWith = (obj) => {
   const d = mkdtempSync(path.join(tmpdir(), "bmw-c-"));
   if (obj !== undefined) writeFileSync(path.join(d, "config.json"), typeof obj === "string" ? obj : JSON.stringify(obj));
   return d;
 };
+const P = (branches, extra = {}) => parseConfig({ branches, ...extra });
 
-test("ファイルなしは既定値", () => assert.deepEqual(loadConfig(dirWith()), { bases: ["main"], defaultBase: "main", manualFile: "docs/BRANCHES.md", baseInfo: { main: { role: "", mergesTo: null, prefix: "dev/" } } }));
-test("defaultBase 省略時は bases の先頭", () => assert.equal(loadConfig(dirWith({ bases: ["develop", "main"] })).defaultBase, "develop"));
-test("defaultBase が bases に無いと例外", () => assert.throws(() => loadConfig(dirWith({ bases: ["main"], defaultBase: "x" })), /not in bases/));
-test("bases が空だと例外", () => assert.throws(() => loadConfig(dirWith({ bases: [] })), /bases/));
+test("ファイルなしは初期設定", () => assert.deepEqual(loadConfig(dirWith()), parseConfig(INITIAL_CONFIG)));
 test("壊れた JSON は例外", () => assert.throws(() => loadConfig(dirWith("{")), /invalid JSON/));
 
-test("起点ごとの prefix を読み、未指定は既定の dev/", () => {
-  const c = loadConfig(dirWith({ bases: { develop: { mergesTo: "main" }, main: { prefix: "fix/" } } }));
-  assert.equal(c.baseInfo.develop.prefix, "dev/");
-  assert.equal(c.baseInfo.main.prefix, "fix/");
+test("既定値はどのブランチでも同じ（protected=false / pr=required）", () => {
+  const c = P({ main: { protected: true }, develop: { parent: "main" }, "dev/*": { parent: "develop" } });
+  assert.deepEqual([c.branches.develop.protected, c.branches.develop.pr], [false, "required"]);
+  assert.deepEqual([c.branches["dev/*"].protected, c.branches["dev/*"].pr], [false, "required"]);
+  assert.deepEqual([c.branches.main.protected, c.branches.main.pr], [true, "required"]);
+  assert.equal(c.branches["dev/*"].prefix, "dev/");
 });
-test("トップレベルの prefix は廃止（移行を案内する例外）", () => assert.throws(() => loadConfig(dirWith({ prefix: "dev/", bases: ["main"] })), /top-level prefix was removed/));
-test("空の prefix は例外", () => assert.throws(() => loadConfig(dirWith({ bases: { main: { prefix: "" } } })), /prefix/));
+
+test("旧形式（bases / defaultBase / prefix）は移行を案内する例外", () => {
+  for (const k of ["bases", "defaultBase", "prefix"]) assert.throws(() => parseConfig({ [k]: "x", branches: { main: {} } }), /was removed/);
+});
+test("branches が空・不正だと例外", () => {
+  assert.throws(() => parseConfig({}), /branches/);
+  assert.throws(() => P({}), /branches/);
+});
+test("キーの形式: パターンは末尾 /* のみ", () => {
+  assert.throws(() => P({ "a*": { parent: "main" }, main: {} }), /pattern ending/);
+  assert.throws(() => P({ "*/a": { parent: "main" }, main: {} }), /pattern ending/);
+  assert.throws(() => P({ "a/*/b": { parent: "main" }, main: {} }), /pattern ending/);
+});
+test("値の型と列挙を検証する", () => {
+  assert.throws(() => P({ main: { protected: "yes" } }), /protected/);
+  assert.throws(() => P({ main: { pr: "always" } }), /pr of/);
+  assert.throws(() => P({ main: {}, a: { parent: "" } }), /parent/);
+});
+test("パターンには parent が必須", () => assert.throws(() => P({ "dev/*": {} }), /requires parent/));
+test("parent は branches にある固定名のみ", () => {
+  assert.throws(() => P({ main: {}, "dev/*": { parent: "nope" } }), /parent "nope"/);
+  assert.throws(() => P({ main: {}, "a/*": { parent: "main" }, "b/*": { parent: "a/*" } }), /parent "a\/\*"/);
+});
+test("parent の循環は例外", () => assert.throws(() => P({ a: { parent: "b" }, b: { parent: "a" } }), /cycle/));
+test("パターンの重なりと、パターンに該当する固定名は例外", () => {
+  assert.throws(() => P({ main: {}, "a/*": { parent: "main" }, "a/b/*": { parent: "main" } }), /overlap/);
+  assert.throws(() => P({ main: {}, "dev/*": { parent: "main" }, "dev/x": {} }), /matches pattern/);
+});
+test("直接コミット型は、直接コミット型の子にできない（作業ブランチならよい）", () => {
+  const ok = { main: { protected: true }, develop: { parent: "main", pr: "optional" } };
+  assert.throws(() => P({ ...ok, "release/*": { parent: "develop", pr: "none" } }), /cannot be cut from/);
+  assert.doesNotThrow(() => P({ ...ok, "dev/*": { parent: "develop" } }));
+  assert.doesNotThrow(() => P({ ...ok, "release/*": { parent: "main", pr: "none" } }));
+});
+test("default は parent を持つパターンのみ", () => {
+  assert.throws(() => P({ main: {}, "dev/*": { parent: "main" } }, { default: "main" }), /default/);
+  assert.throws(() => P({ main: {}, "dev/*": { parent: "main" } }, { default: "x/*" }), /default/);
+  assert.equal(P({ main: {}, "dev/*": { parent: "main" } }, { default: "dev/*" }).default, "dev/*");
+});
+
+test("resolveBranch: 固定名を優先し、パターンは接頭辞で引く", () => {
+  const c = P({ main: { protected: true }, "release/*": { parent: "main", pr: "none" } });
+  assert.equal(resolveBranch(c, "main").key, "main");
+  assert.equal(resolveBranch(c, "release/v0.1").key, "release/*");
+  assert.equal(resolveBranch(c, "release/"), null); // 接頭辞だけは該当しない
+  assert.equal(resolveBranch(c, "releases/x"), null);
+  assert.equal(resolveBranch(c, "feature/x"), null);
+  assert.ok(isDirectType(resolveBranch(c, "release/v1")));
+  assert.ok(!isDirectType(resolveBranch(c, "main")));
+});
 
 test("manualFile は相対パスのみ（絶対パスと .. は例外）", () => {
-  assert.equal(loadConfig(dirWith({ bases: ["main"], manualFile: "guide/x.md" })).manualFile, "guide/x.md");
-  assert.throws(() => loadConfig(dirWith({ manualFile: "/etc/x.md" })), /manualFile/);
-  assert.throws(() => loadConfig(dirWith({ manualFile: "a/../../x.md" })), /manualFile/);
+  assert.equal(P({ main: {} }, { manualFile: "guide/x.md" }).manualFile, "guide/x.md");
+  assert.throws(() => P({ main: {} }, { manualFile: "/etc/x.md" }), /manualFile/);
+  assert.throws(() => P({ main: {} }, { manualFile: "a/../../x.md" }), /manualFile/);
 });

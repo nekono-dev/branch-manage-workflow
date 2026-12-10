@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/bmw.mjs");
+const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@x", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@x" };
+
+// origin（bare）と作業コピーを作り、bmw を配備して設定を書く
+function setup(config) {
+  const tmp = mkdtempSync(path.join(tmpdir(), "bmw-l-"));
+  const origin = path.join(tmp, "origin.git");
+  const repo = path.join(tmp, "repo");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  git(repo, "remote", "add", "origin", origin);
+  execFileSync("node", [SRC, "install", repo], { stdio: "pipe" });
+  writeFileSync(path.join(repo, ".branch-manage-workflow/config.json"), JSON.stringify(config));
+  writeFileSync(path.join(repo, ".gitignore"), ".worktree/\n");
+  execFileSync("sh", ["-c", "git add -A && git commit -qm init && git push -q origin main"], { cwd: repo, env: GIT_ENV });
+  const bmw = (...a) => spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), ...a], { cwd: repo, encoding: "utf8", env: GIT_ENV });
+  return { repo, origin, bmw };
+}
+const CONFIG = {
+  default: "dev/*",
+  branches: { main: { protected: true }, "dev/*": { parent: "main" }, "release/*": { parent: "main", pr: "none" } },
+};
+
+test("start: 新規作成 → 再開、finish: 直接コミット型は PR なしで push して worktree だけ片付ける", () => {
+  const { repo, origin, bmw } = setup(CONFIG);
+  const r1 = bmw("start", "release/v0.1");
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.match(r1.stderr, /created: release\/v0\.1 \(from main\)/);
+  const dir = r1.stdout.trim();
+  assert.equal(dir, path.join(repo, ".worktree/release-v0.1"));
+
+  // 直接コミットして finish（PR なし）
+  writeFileSync(path.join(dir, "a.txt"), "a");
+  execFileSync("sh", ["-c", "git add -A && git commit -qm a"], { cwd: dir, env: GIT_ENV });
+  const f = bmw("finish", "release/v0.1");
+  assert.equal(f.status, 0, f.stderr);
+  assert.match(f.stderr, /pushed: release\/v0\.1 \(no PR\)/);
+  assert.ok(!existsSync(dir), "worktree は片付く");
+  assert.match(git(repo, "branch", "--list", "release/v0.1"), /release\/v0\.1/); // ブランチは残る
+  assert.match(git(origin, "branch", "--list", "release/v0.1"), /release\/v0\.1/); // push 済み
+
+  // 再実行すると既存のブランチを開き直す
+  const r2 = bmw("start", "release/v0.1");
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.match(r2.stderr, /resumed: release\/v0\.1/);
+  assert.ok(existsSync(path.join(r2.stdout.trim(), "a.txt")));
+});
+
+test("start: 短縮名は default のパターンになる。ローカルに無くリモートにあれば取得して再開", () => {
+  const { repo, bmw } = setup(CONFIG);
+  const r = bmw("start", "foo");
+  assert.match(r.stderr, /created: dev\/foo/);
+  const dir = r.stdout.trim();
+  writeFileSync(path.join(dir, "b.txt"), "b");
+  execFileSync("sh", ["-c", "git add -A && git commit -qm b && git push -q -u origin dev/foo"], { cwd: dir, env: GIT_ENV });
+  git(repo, "worktree", "remove", "--force", dir);
+  git(repo, "branch", "-D", "dev/foo");
+  const r2 = bmw("start", "dev/foo");
+  assert.match(r2.stderr, /resumed: dev\/foo/);
+  assert.ok(existsSync(path.join(r2.stdout.trim(), "b.txt")));
+});
+
+test("start: すでに開いているブランチは新しい worktree を作らずそのパスを返す", () => {
+  const { repo, bmw } = setup(CONFIG);
+  const dir = bmw("start", "foo").stdout.trim();
+  const r = bmw("start", "foo");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), dir);
+  assert.match(r.stderr, /already checked out/);
+  assert.ok(repo);
+});
+
+test("start: 保護ブランチ・該当しない名前・廃止オプションは拒否", () => {
+  const { bmw } = setup(CONFIG);
+  assert.match(bmw("start", "main").stderr, /protected/);
+  assert.match(bmw("start", "feature/x").stderr, /matches no entry/);
+  assert.match(bmw("start", "foo", "--base", "main").stderr, /--base was removed/);
+  assert.notEqual(bmw("start", "main").status, 0);
+});
+
+test("finish: 保護ブランチ・PR 必須への --no-pr・PR なしへの --pr は拒否", () => {
+  const { repo, bmw } = setup(CONFIG);
+  assert.match(bmw("finish").stderr, /protected/); // main 上
+  const dev = bmw("start", "foo").stdout.trim();
+  const rel = bmw("start", "release/v1").stdout.trim();
+  const at = (cwd, ...a) => spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "finish", ...a], { cwd, encoding: "utf8", env: GIT_ENV });
+  assert.match(at(dev, "--no-pr").stderr, /requires a PR/);
+  assert.match(at(rel, "--pr").stderr, /does not create PRs/);
+});

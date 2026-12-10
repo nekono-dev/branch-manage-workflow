@@ -15,15 +15,15 @@ test("install でマニュアルが生成され、再実行で設定の変更が
   const out = install(repo);
   const manualFile = path.join(repo, "docs/BRANCHES.md");
   assert.match(out, /docs\/BRANCHES\.md: generated/);
-  assert.match(readFileSync(manualFile, "utf8"), /`main` \| - \| はい（既定） \| `dev\/\*`/);
+  assert.match(readFileSync(manualFile, "utf8"), /\| `dev\/\*`（start の既定） \| - \| いいえ \| `main` \|/);
 
   // 設定を変えて更新（再 install）すると、マニュアルも更新される。config.json は上書きされない
   const cfg = path.join(repo, ".branch-manage-workflow/config.json");
-  writeFileSync(cfg, JSON.stringify({ bases: { develop: { role: "統合", mergesTo: "main", prefix: "dev/" }, main: { prefix: "fix/" } }, defaultBase: "develop" }));
+  writeFileSync(cfg, JSON.stringify({ branches: { main: { protected: true }, develop: { role: "統合", parent: "main", protected: true }, "dev/*": { parent: "develop" } }, default: "dev/*" }));
   install(repo);
   const m = readFileSync(manualFile, "utf8");
-  assert.match(m, /`develop` \| 統合 \| はい（既定） \| `dev\/\*` \| `main`/);
-  assert.match(m, /`main` \| - \| はい \| `fix\/\*`/);
+  assert.match(m, /\| `develop` \| 統合 \| はい \| `main` \|/);
+  assert.match(m, /\| `dev\/\*`（start の既定） \| - \| いいえ \| `develop` \|/);
   assert.match(readFileSync(cfg, "utf8"), /develop/);
 });
 
@@ -42,10 +42,10 @@ test("manualFile で出力先を変えられ、リポジトリ外への出力は
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
   install(repo);
   const cfg = path.join(repo, ".branch-manage-workflow/config.json");
-  writeFileSync(cfg, JSON.stringify({ bases: ["main"], manualFile: "guide/branches.md" }));
+  writeFileSync(cfg, JSON.stringify({ branches: { main: {} }, manualFile: "guide/branches.md" }));
   assert.match(install(repo), /guide\/branches\.md: generated/);
   assert.ok(existsSync(path.join(repo, "guide/branches.md")));
-  writeFileSync(cfg, JSON.stringify({ bases: ["main"], manualFile: "../out.md" }));
+  writeFileSync(cfg, JSON.stringify({ branches: { main: {} }, manualFile: "../out.md" }));
   assert.match(install(repo), /skipped \(config: manualFile/);
   assert.ok(!existsSync(path.join(repo, "../out.md")));
 });
