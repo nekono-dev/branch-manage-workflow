@@ -101,8 +101,8 @@ ${startLine}
 
 ## ブランチの種類
 
-| ブランチ | 役割 | 直接変更 | 切り出し元（親）・PR の宛先 | \`finish\` での PR |
-|---|---|---|---|---|
+| ブランチ | 直接変更 | 切り出し元（親）・PR の宛先 | \`finish\` での PR |
+|---|---|---|---|
 ${rows}
 
 各線がブランチ、丸がコミット、合流が PR によるマージです（パターンのブランチは例）。
@@ -181,8 +181,8 @@ To pause work, run \`git push -u origin <branch>\` inside the workspace. To resu
 
 ## Kinds of branches
 
-| Branch | Role | Direct changes | Parent (cut from / PR target) | PR on \`finish\` |
-|---|---|---|---|---|
+| Branch | Direct changes | Parent (cut from / PR target) | PR on \`finish\` |
+|---|---|---|---|
 ${rows}
 
 Each line is a branch, each dot is a commit, and a merge is a merge by PR (pattern branches are examples).
@@ -226,7 +226,7 @@ export function manual(cfg, lang = "ja", otherHref = null) {
   const rows = entries
     .map((e) => {
       const name = `\`${e.key}\`${e.key === cfg.default ? t.defaultTag : ""}`;
-      return `| ${name} | ${e.role || "-"} | ${e.protected ? t.denied : t.allowed} | ${e.parent ? `\`${e.parent}\`` : "-"} | ${e.protected ? "-" : t.prLabel[e.pr]} |`;
+      return `| ${name} | ${e.protected ? t.denied : t.allowed} | ${e.parent ? `\`${e.parent}\`` : "-"} | ${e.protected ? "-" : t.prLabel[e.pr]} |`;
     })
     .join("\n");
   const short = cfg.default ? cfg.branches[cfg.default] : null;

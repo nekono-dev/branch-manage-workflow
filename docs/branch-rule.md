@@ -24,12 +24,12 @@ To pause work, run `git push -u origin <branch>` inside the workspace. To resume
 
 ## Kinds of branches
 
-| Branch | Role | Direct changes | Parent (cut from / PR target) | PR on `finish` |
-|---|---|---|---|---|
-| `main` | リリース | Not allowed | - | - |
-| `develop` | 統合ブランチ | Allowed | `main` | Only with `--pr` |
-| `dev/*` (default for `start`) | - | Allowed | `develop` | Always |
-| `fix/*` | - | Allowed | `main` | Always |
+| Branch | Direct changes | Parent (cut from / PR target) | PR on `finish` |
+|---|---|---|---|
+| `main` | Not allowed | - | - |
+| `develop` | Allowed | `main` | Only with `--pr` |
+| `dev/*` (default for `start`) | Allowed | `develop` | Always |
+| `fix/*` | Allowed | `main` | Always |
 
 Each line is a branch, each dot is a commit, and a merge is a merge by PR (pattern branches are examples).
 

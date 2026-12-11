@@ -261,7 +261,8 @@ function install(target) {
   console.error(`note: commit ${DIR}/ and the hook settings so worktrees contain them. Codex requires trusting the hook manually.`);
 }
 
-// 運用マニュアルを標準出力へ（--lang ja|en で言語を選ぶ。既定は ja。--out <file> でファイルへ保存）
+// 運用マニュアルを出力する。--lang ja|en で1言語だけ、省略すると日本語・英語の両方。
+// 標準出力へ出すか、--out <file> でファイルへ保存する（両言語のときは install と同じく、<file> が英語版、同じ場所の _ja 付きが日本語版で、互いに切り替えリンクを持つ）
 function manualCmd(args) {
   const opt = (name) => {
     const i = args.indexOf(name);
@@ -269,15 +270,19 @@ function manualCmd(args) {
     if (!args[i + 1]) die(`${name} requires a value`);
     return args[i + 1];
   };
-  const lang = opt("--lang") ?? "ja";
-  if (!LANGS.includes(lang)) die(`--lang must be one of ${LANGS.join(", ")}`);
-  const text = manual(cfg, lang);
+  const lang = opt("--lang");
+  if (lang && !LANGS.includes(lang)) die(`--lang must be one of ${LANGS.join(", ")}`);
   const file = opt("--out");
-  if (!file) return process.stdout.write(text);
-  const out = path.resolve(file);
-  mkdirSync(path.dirname(out), { recursive: true });
-  writeFileSync(out, text);
-  console.error(`written: ${out}`);
+  const write = (f, text) => {
+    const out = path.resolve(f);
+    mkdirSync(path.dirname(out), { recursive: true });
+    writeFileSync(out, text);
+    console.error(`written: ${out}`);
+  };
+  if (lang) return file ? write(file, manual(cfg, lang)) : process.stdout.write(manual(cfg, lang));
+  if (!file) return process.stdout.write(LANGS.map((l) => manual(cfg, l)).join("\n---\n\n"));
+  const files = manualFiles(file);
+  for (const l of LANGS) write(files[l], manual(cfg, l, path.basename(files[l === "ja" ? "en" : "ja"])));
 }
 
 const [cmd, arg] = process.argv.slice(2);

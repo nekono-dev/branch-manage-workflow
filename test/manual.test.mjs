@@ -6,11 +6,11 @@ import { gitGraph, manual, manualFiles } from "../src/manual.mjs";
 const full = parseConfig({
   default: "dev/*",
   branches: {
-    main: { role: "リリース", protected: true },
-    develop: { role: "統合", parent: "main", protected: true },
+    main: { protected: true },
+    develop: { parent: "main", protected: true },
     "dev/*": { parent: "develop" },
     "fix/*": { parent: "main" },
-    "release/*": { role: "リリース版", parent: "main", pr: "none" },
+    "release/*": { parent: "main", pr: "none" },
   },
 });
 
@@ -37,10 +37,10 @@ test("マニュアルに表・図・手順が含まれる", () => {
     "```mermaid",
     "gitGraph",
     "start <名前>",
-    "| `main` | リリース | 不可 | - | - |",
-    "| `develop` | 統合 | 不可 | `main` | - |",
-    "| `dev/*`（`start` の既定） | - | 可 | `develop` | 必ず作る |",
-    "| `release/*` | リリース版 | 可 | `main` | 作らない |",
+    "| `main` | 不可 | - | - |",
+    "| `develop` | 不可 | `main` | - |",
+    "| `dev/*`（`start` の既定） | 可 | `develop` | 必ず作る |",
+    "| `release/*` | 可 | `main` | 作らない |",
     "例: `start fix/<名前>`",
     ".worktree/dev-<名前>",
     "## 親の変更を取り込む",
@@ -51,7 +51,7 @@ test("マニュアルに表・図・手順が含まれる", () => {
 });
 test("PR が任意のブランチは表に --pr と出る", () => {
   const m = manual(parseConfig({ branches: { main: { protected: true }, develop: { parent: "main", pr: "optional" } } }));
-  assert.ok(m.includes("| `develop` | - | 可 | `main` | `--pr` を付けたときだけ作る |"));
+  assert.ok(m.includes("| `develop` | 可 | `main` | `--pr` を付けたときだけ作る |"));
 });
 test("図の init は色なし（グレー線・白地の文字枠）で、背景色に依存せず読める設定になる", () => {
   const g = gitGraph(full);
@@ -73,9 +73,9 @@ test("英語版は表・手順・親の取り込み・用語が英語で、設�
     "# Branch rules",
     "## Kinds of branches",
     "```mermaid",
-    "| `develop` | 統合 | Not allowed | `main` | - |",
-    "| `dev/*` (default for `start`) | - | Allowed | `develop` | Always |",
-    "| `release/*` | リリース版 | Allowed | `main` | Never |",
+    "| `develop` | Not allowed | `main` | - |",
+    "| `dev/*` (default for `start`) | Allowed | `develop` | Always |",
+    "| `release/*` | Allowed | `main` | Never |",
     "e.g. `start fix/<name>`",
     ".worktree/dev-<name>",
     "## Merging the parent into a branch",
@@ -83,7 +83,7 @@ test("英語版は表・手順・親の取り込み・用語が英語で、設�
     "## Glossary",
   ])
     assert.ok(m.includes(k), k);
-  assert.ok(!/[ぁ-ん]/.test(m.replace(/統合|リリース版?|日本語/g, ""))); // 設定由来の日本語（role）以外に日本語が残らない
+  assert.ok(!/[ぁ-ん]/.test(m.replace(/日本語/g, ""))); // 切り替えリンクの「日本語」以外に日本語が残らない
 });
 test("日本語版の冒頭には英語版への切り替えリンクがある。リンクを渡さなければ付かない", () => {
   assert.ok(manual(full, "ja", "branch-rule.md").startsWith("**日本語** | [English](branch-rule.md)\n\n# ブランチ運用"));

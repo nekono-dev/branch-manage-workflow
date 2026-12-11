@@ -11,8 +11,7 @@ export const INITIAL_CONFIG = {
 };
 
 // 設定は branches をルートにし、キーは固定名（main）か末尾が /* のパターン（dev/*）。
-// 各ブランチのキーは次の4つだけで、既定値はどのブランチでも同じ。
-//   role      説明（省略可）
+// 各ブランチのキーは次の3つだけで、既定値はどのブランチでも同じ（ほかのキーは無視する）。
 //   parent    切り出し元。finish の PR の宛先も兼ねる（固定名のみ。根のブランチは書かない）
 //   protected 直接の commit・merge・push を禁止する（既定 false）
 //   pr        finish で PR を作るか（required=必ず / optional=--pr のとき / none=作らない。既定 required）
@@ -49,8 +48,7 @@ export function parseConfig(raw) {
     if (v.protected !== undefined && typeof v.protected !== "boolean") fail(`protected of "${key}" must be a boolean`);
     if (v.pr !== undefined && !PR_MODES.includes(v.pr)) fail(`pr of "${key}" must be one of ${PR_MODES.join(", ")}`);
     if (v.parent !== undefined && (typeof v.parent !== "string" || !v.parent)) fail(`parent of "${key}" must be a branch name`);
-    if (v.role !== undefined && typeof v.role !== "string") fail(`role of "${key}" must be a string`);
-    branches[key] = { key, pattern, prefix: pattern ? key.slice(0, -1) : null, role: v.role ?? "", parent: v.parent ?? null, protected: v.protected ?? false, pr: v.pr ?? "required" };
+    branches[key] = { key, pattern, prefix: pattern ? key.slice(0, -1) : null, parent: v.parent ?? null, protected: v.protected ?? false, pr: v.pr ?? "required" };
   }
   const entries = Object.values(branches);
   const patterns = entries.filter((e) => e.pattern);

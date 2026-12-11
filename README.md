@@ -33,20 +33,19 @@ npx -y github:nekono-dev/branch-manage-workflow install
 {
   "default": "dev/*",
   "branches": {
-    "main":      { "role": "リリース", "protected": true },
-    "develop":   { "role": "統合ブランチ", "parent": "main", "protected": true },
+    "main":      { "protected": true },
+    "develop":   { "parent": "main", "protected": true },
     "dev/*":     { "parent": "develop" },
     "fix/*":     { "parent": "main" },
-    "release/*": { "role": "リリース版", "parent": "main", "pr": "none" }
+    "release/*": { "parent": "main", "pr": "none" }
   }
 }
 ```
 
-`branches` のキーは固定名（`main`）か、末尾が `/*` のパターン（`dev/*`）。各ブランチの設定は次の4つだけで、**既定値はどのブランチでも同じ**。
+`branches` のキーは固定名（`main`）か、末尾が `/*` のパターン（`dev/*`）。各ブランチの設定は次の3つだけで、**既定値はどのブランチでも同じ**。
 
 | キー | 意味 | 既定値 |
 |---|---|---|
-| `role` | 説明（マニュアル用） | なし |
 | `parent` | 切り出し元。`finish` の PR の宛先も兼ねる | なし（根のブランチは書かない） |
 | `protected` | 直接の commit・merge・cherry-pick・push を禁止する | `false` |
 | `pr` | `finish` で PR を作るか。`required`（必ず）/ `optional`（`--pr` を付けたときだけ）/ `none`（作らず push のみ） | `required` |
@@ -93,8 +92,8 @@ node --test test/*.test.mjs      # テスト（ツール本体のリポジトリ
 ## マニュアル生成
 
 ```sh
-node .branch-manage-workflow/bmw.mjs manual                    # 標準出力へ（日本語。`--lang en` で英語）
-node .branch-manage-workflow/bmw.mjs manual --lang en --out docs/branches.md   # ファイルへ保存（エージェントを使わないメンバーへ配布）
+node .branch-manage-workflow/bmw.mjs manual                    # 標準出力へ（日本語・英語の両方。`--lang ja` / `--lang en` で片方だけ）
+node .branch-manage-workflow/bmw.mjs manual --out docs/branches.md   # ファイルへ保存（英語版が指定のファイル、日本語版が docs/branches_ja.md）（エージェントを使わないメンバーへ配布）
 ```
 
 設定から、ブランチの一覧（役割・保護・親・PR の要否）、ブランチ関係図（Mermaid の gitGraph。色を使わない黒の細線で、線がブランチ、丸がコミット、合流が PR によるマージ）、start/finish の手順を日本語で出力する。GitHub 上でそのまま図として描画される。
