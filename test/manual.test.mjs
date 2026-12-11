@@ -33,21 +33,25 @@ test("親のない固定名が複数あっても図を作れる", () => {
 test("マニュアルに表・図・手順が含まれる", () => {
   const m = manual(full);
   for (const k of [
-    "## ブランチ一覧",
+    "## ブランチの種類",
     "```mermaid",
     "gitGraph",
     "start <名前>",
-    "| `main` | リリース | はい | - | - |",
-    "| `develop` | 統合 | はい | `main` | - |",
-    "| `dev/*`（start の既定） | - | いいえ | `develop` | 必ず作る |",
-    "| `release/*` | リリース版 | いいえ | `main` | 作らない |",
+    "| `main` | リリース | 不可 | - | - |",
+    "| `develop` | 統合 | 不可 | `main` | - |",
+    "| `dev/*`（`start` の既定） | - | 可 | `develop` | 必ず作る |",
+    "| `release/*` | リリース版 | 可 | `main` | 作らない |",
+    "例: `start fix/<名前>`",
+    ".worktree/dev-<名前>",
+    "## 親の変更を取り込む",
+    "`develop`（親: `main`）",
     "作業ブランチ同士の結合は自由",
   ])
     assert.ok(m.includes(k), k);
 });
 test("PR が任意のブランチは表に --pr と出る", () => {
   const m = manual(parseConfig({ branches: { main: { protected: true }, develop: { parent: "main", pr: "optional" } } }));
-  assert.ok(m.includes("| `develop` | - | いいえ | `main` | `--pr` で作る |"));
+  assert.ok(m.includes("| `develop` | - | 可 | `main` | `--pr` を付けたときだけ作る |"));
 });
 test("図の init は色なし（黒白）の設定になる", () => {
   const g = gitGraph(full);
@@ -55,4 +59,10 @@ test("図の init は色なし（黒白）の設定になる", () => {
   assert.equal(init.theme, "base");
   assert.ok(Object.entries(init.themeVariables).filter(([k]) => /^git\d$/.test(k)).every(([, v]) => v === "#000000"));
   assert.match(init.themeCSS, /stroke-width:2px/);
+});
+test("親を持つ保護ブランチが無い設定では「親の変更を取り込む」を出さない。default が無ければ完全名で案内する", () => {
+  const m = manual(parseConfig({ branches: { main: { protected: true }, "release/*": { parent: "main", pr: "none" } } }));
+  assert.ok(!m.includes("## 親の変更を取り込む"));
+  assert.ok(m.includes("完全名（例: `release/v1`）"));
+  assert.ok(!m.includes("例: `start fix/"));
 });

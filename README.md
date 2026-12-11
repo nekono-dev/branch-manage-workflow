@@ -77,13 +77,15 @@ node --test test/*.test.mjs      # テスト（ツール本体のリポジトリ
 
 | 段階 | 作業ブランチ（`pr: required`） | 直接コミット型（`release/*` など） |
 |---|---|---|
-| `start` | 親から新しい枝を切り `.worktree/` に worktree を作る。枝が既にあれば開き直して再開する | 同じ（新規なら親から切る。既存なら再開） |
+| `start` | 親から新しい枝を切り `.worktree/` に worktree を作る。リモートに枝があれば取得して再開し、なければ親の最新から切る | 同じ | |
 | 作業 | worktree で commit | worktree で commit（子ブランチは不要） |
 | `finish` | push して親への PR を作る（既存 PR は再利用） | push のみ（`pr: optional` なら `--pr` で PR を作る） |
-| 片付け | `.worktree/` 配下の worktree だけ削除。ブランチは残る | 同じ |
+| 片付け | `.worktree/` 配下の worktree と、push 済みのローカルブランチを削除（リモートに残る） | 同じ |
 
-- `start <名前>`: 設定に該当する名前（`dev/foo`・`release/v0.2` など。保護されたブランチはエラー）はそのまま使う。該当しない短縮名（`foo`）は `default` のパターンの接頭辞を付ける（`dev/foo`）。出力の `created` / `resumed` で、新規か再開かが分かる。ブランチが既にメインの作業コピーなどで開かれている場合は、新しい worktree を作らずそのパスを返す。
+- `start <名前>`: 設定に該当する名前（`dev/foo`・`release/v0.2` など。保護されたブランチはエラー）はそのまま使う。該当しない短縮名（`foo`）は `default` のパターンの接頭辞を付ける（`dev/foo`）。出力の `created` / `resumed` で、新規か再開かが分かる。ブランチが既にメインの作業コピーなどで開かれている場合は、新しい worktree を作らずそのパスを返す（リモートが先行していれば、その位置まで早送りする。ローカルとも分岐している場合や、未コミットの変更が衝突する場合は変更せずエラー）。途中で別の環境に移るときは、`finish` ではなく作業場所の中で `git push -u origin <ブランチ>` を使う。
 - `finish`: `pr: required` のブランチで `--no-pr`、`pr: none` のブランチで `--pr` を付けるとエラー。保護されたブランチではエラー。worktree を片付けるのは `.worktree/` 配下のときだけ。
+- **正本はリモート**: `finish` はローカルブランチを消すので、再開は常に `origin` のブランチから行う。リモートに無ければ親の最新から作り直す。ローカルだけに残った枝は、親に無い独自コミットがあれば未 push の作業としてエラーで止まる（push するか `git branch -D` で消す）。`origin` に繋がらないときも、親から作り直さずエラーで止まる。`finish` するまでの間はローカルだけで完結し、リモートへは問い合わせない。
+- PR のマージ後にリモートのブランチが残ると、同名の `start` で古い枝を再開してしまう。GitHub の「Automatically delete head branches」を有効にすることを推奨する。
 - worktree のディレクトリ名はブランチ名の `/` を `-` にしたもの（`dev/foo` → `.worktree/dev-foo`）。
 - 元の作業コピーの Git 無視ファイル（`.env` 等）は worktree にコピーされる（`node_modules`・`.worktree` は除外）。
 - **破壊的変更**: `resume` と `--base` は廃止した。`start` が再開も兼ね、種類はブランチ名（`start fix/foo`）で指定する。
