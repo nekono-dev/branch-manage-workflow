@@ -13,9 +13,15 @@ test("install でマニュアルが生成され、再実行で設定の変更が
   const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
   const out = install(repo);
-  const manualFile = path.join(repo, "docs/BRANCHES.md");
-  assert.match(out, /docs\/BRANCHES\.md: generated/);
+  const manualFile = path.join(repo, "docs/branch-rule_ja.md"); // 日本語版
+  const enFile = path.join(repo, "docs/branch-rule.md"); // 英語版
+  assert.match(out, /docs\/branch-rule\.md: generated/);
+  assert.match(out, /docs\/branch-rule_ja\.md: generated/);
   assert.match(readFileSync(manualFile, "utf8"), /\| `dev\/\*`（`start` の既定） \| - \| 可 \| `main` \|/);
+  // 英語版と日本語版は、冒頭の切り替えリンクで互いに行き来できる
+  assert.ok(readFileSync(manualFile, "utf8").startsWith("**日本語** | [English](branch-rule.md)\n"));
+  assert.ok(readFileSync(enFile, "utf8").startsWith("**English** | [日本語](branch-rule_ja.md)\n"));
+  assert.match(readFileSync(enFile, "utf8"), /\| `dev\/\*` \(default for `start`\) \| - \| Allowed \| `main` \| Always \|/);
 
   // 設定を変えて更新（再 install）すると、マニュアルも更新される。config.json は上書きされない
   const cfg = path.join(repo, ".branch-manage-workflow/config.json");
@@ -33,7 +39,7 @@ test("設定が不正でも install は止まらず、マニュアル生成だ�
   install(repo);
   writeFileSync(path.join(repo, ".branch-manage-workflow/config.json"), "{ broken");
   const out = install(repo);
-  assert.match(out, /BRANCHES\.md: skipped/);
+  assert.match(out, /branch-rule\.md, docs\/branch-rule_ja\.md: skipped/);
   assert.ok(existsSync(path.join(repo, ".branch-manage-workflow/bmw.mjs")));
 });
 
@@ -45,6 +51,7 @@ test("manualFile で出力先を変えられ、リポジトリ外への出力は
   writeFileSync(cfg, JSON.stringify({ branches: { main: {} }, manualFile: "guide/branches.md" }));
   assert.match(install(repo), /guide\/branches\.md: generated/);
   assert.ok(existsSync(path.join(repo, "guide/branches.md")));
+  assert.ok(existsSync(path.join(repo, "guide/branches_ja.md"))); // 日本語版は同じ場所の _ja 付き
   writeFileSync(cfg, JSON.stringify({ branches: { main: {} }, manualFile: "../out.md" }));
   assert.match(install(repo), /skipped \(config: manualFile/);
   assert.ok(!existsSync(path.join(repo, "../out.md")));

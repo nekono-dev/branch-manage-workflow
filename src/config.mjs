@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-export const DEFAULT_MANUAL_FILE = "docs/BRANCHES.md"; // install が生成するマニュアルの出力先（リポジトリルートからの相対パス）
+export const DEFAULT_MANUAL_FILE = "docs/branch-rule.md"; // install が生成するマニュアル（英語版）の出力先（リポジトリルートからの相対パス）。日本語版は同じ場所の _ja 付き
 export const PR_MODES = ["required", "optional", "none"];
 // install が最初に作る config.json の内容
 export const INITIAL_CONFIG = {

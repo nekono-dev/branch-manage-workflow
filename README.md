@@ -15,7 +15,7 @@ npx -y github:nekono-dev/branch-manage-workflow install
 
 - 導入先を別の場所にする場合は末尾にパスを付ける（`... install <導入先リポジトリ>`）。
 - 更新も同じコマンド。スクリプトとフックを最新にし、`config.json` は上書きしない。
-- 導入・更新のたびに、配備先の `config.json` から運用マニュアルを `docs/BRANCHES.md` に生成する（設定が不正な場合はマニュアルの生成だけ skipped になる）。設定を変えたら `install` を再実行すると更新される。出力先は `config.json` の `manualFile`（リポジトリ内の相対パス）で変えられる。単発で出すときは `manual --out <ファイル>` を使う。
+- 導入・更新のたびに、配備先の `config.json` から運用マニュアルを英語版 `docs/branch-rule.md` と日本語版 `docs/branch-rule_ja.md` に生成する。冒頭に互いへの切り替えリンクが付く（設定が不正な場合はマニュアルの生成だけ skipped になる）。設定を変えたら `install` を再実行すると更新される。出力先は `config.json` の `manualFile`（リポジトリ内の相対パス）で変えられる。単発で出すときは `manual --out <ファイル>` を使う。
 - 版を固定したい場合は `github:nekono-dev/branch-manage-workflow#<タグまたはコミット>` とする。
 - 導入と更新は `npx` で行う。配備先の `.branch-manage-workflow/bmw.mjs` から `install` を実行しても、スクリプトは更新されない。
 
@@ -51,7 +51,7 @@ npx -y github:nekono-dev/branch-manage-workflow install
 | `protected` | 直接の commit・merge・cherry-pick・push を禁止する | `false` |
 | `pr` | `finish` で PR を作るか。`required`（必ず）/ `optional`（`--pr` を付けたときだけ）/ `none`（作らず push のみ） | `required` |
 
-ルートの他のキー: `default`（短縮名で `start` したときに使うパターン。`parent` を持つパターンであること）、`manualFile`（マニュアルの出力先。省略すると `docs/BRANCHES.md`）。
+ルートの他のキー: `default`（短縮名で `start` したときに使うパターン。`parent` を持つパターンであること）、`manualFile`（英語版マニュアルの出力先。省略すると `docs/branch-rule.md`。日本語版は拡張子の前に `_ja` を付けた同じ場所）。
 
 次の設定は読み込み時にエラーになる。
 
@@ -93,8 +93,8 @@ node --test test/*.test.mjs      # テスト（ツール本体のリポジトリ
 ## マニュアル生成
 
 ```sh
-node .branch-manage-workflow/bmw.mjs manual                    # 標準出力へ
-node .branch-manage-workflow/bmw.mjs manual --out docs/branches.md   # ファイルへ保存（エージェントを使わないメンバーへ配布）
+node .branch-manage-workflow/bmw.mjs manual                    # 標準出力へ（日本語。`--lang en` で英語）
+node .branch-manage-workflow/bmw.mjs manual --lang en --out docs/branches.md   # ファイルへ保存（エージェントを使わないメンバーへ配布）
 ```
 
 設定から、ブランチの一覧（役割・保護・親・PR の要否）、ブランチ関係図（Mermaid の gitGraph。色を使わない黒の細線で、線がブランチ、丸がコミット、合流が PR によるマージ）、start/finish の手順を日本語で出力する。GitHub 上でそのまま図として描画される。

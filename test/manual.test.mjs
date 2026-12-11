@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseConfig } from "../src/config.mjs";
-import { gitGraph, manual } from "../src/manual.mjs";
+import { gitGraph, manual, manualFiles } from "../src/manual.mjs";
 
 const full = parseConfig({
   default: "dev/*",
@@ -65,4 +65,31 @@ test("親を持つ保護ブランチが無い設定では「親の変更を取�
   assert.ok(!m.includes("## 親の変更を取り込む"));
   assert.ok(m.includes("完全名（例: `release/v1`）"));
   assert.ok(!m.includes("例: `start fix/"));
+});
+test("英語版は表・手順・親の取り込み・用語が英語で、設定のブランチ名が入る", () => {
+  const m = manual(full, "en", "branch-rule_ja.md");
+  for (const k of [
+    "**English** | [日本語](branch-rule_ja.md)",
+    "# Branch rules",
+    "## Kinds of branches",
+    "```mermaid",
+    "| `develop` | 統合 | Not allowed | `main` | - |",
+    "| `dev/*` (default for `start`) | - | Allowed | `develop` | Always |",
+    "| `release/*` | リリース版 | Allowed | `main` | Never |",
+    "e.g. `start fix/<name>`",
+    ".worktree/dev-<name>",
+    "## Merging the parent into a branch",
+    "`develop` (parent: `main`)",
+    "## Glossary",
+  ])
+    assert.ok(m.includes(k), k);
+  assert.ok(!/[ぁ-ん]/.test(m.replace(/統合|リリース版?|日本語/g, ""))); // 設定由来の日本語（role）以外に日本語が残らない
+});
+test("日本語版の冒頭には英語版への切り替えリンクがある。リンクを渡さなければ付かない", () => {
+  assert.ok(manual(full, "ja", "branch-rule.md").startsWith("**日本語** | [English](branch-rule.md)\n\n# ブランチ運用"));
+  assert.ok(manual(full).startsWith("# ブランチ運用"));
+});
+test("出力先: 設定の manualFile が英語版、日本語版は拡張子の前に _ja を付ける", () => {
+  assert.deepEqual(manualFiles("docs/branch-rule.md"), { en: "docs/branch-rule.md", ja: "docs/branch-rule_ja.md" });
+  assert.deepEqual(manualFiles("guide/x"), { en: "guide/x", ja: "guide/x_ja" });
 });

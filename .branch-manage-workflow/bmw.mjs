@@ -6,9 +6,9 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, w
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
-import { INITIAL_CONFIG, loadConfig, resolveBranch } from "./config.mjs";
+import { DEFAULT_MANUAL_FILE, INITIAL_CONFIG, loadConfig, resolveBranch } from "./config.mjs";
 import { addHook } from "./install.mjs";
-import { manual } from "./manual.mjs";
+import { LANGS, manual, manualFiles } from "./manual.mjs";
 
 const run = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], ...opts }).trim();
@@ -228,17 +228,20 @@ function install(target) {
     writeFileSync(cfgFile, JSON.stringify(INITIAL_CONFIG, null, 2) + "\n");
     console.log(`${DIR}/config.json: created (edit branches, default)`);
   } else console.log(`${DIR}/config.json: kept`);
-  // 配備先の設定からマニュアルを生成する（install と更新のたびに最新にする）。出力先は設定の manualFile（既定 docs/BRANCHES.md）
-  let manualFile = "docs/BRANCHES.md";
+  // 配備先の設定からマニュアルを生成する（install と更新のたびに最新にする）。
+  // 英語版の出力先は設定の manualFile（既定 docs/branch-rule.md）、日本語版は同じ場所の _ja 付き。互いに切り替えリンクを持つ
+  let files = manualFiles(DEFAULT_MANUAL_FILE);
   try {
     const c = loadConfig(dest);
-    manualFile = c.manualFile;
-    const out = path.join(root, manualFile);
-    mkdirSync(path.dirname(out), { recursive: true });
-    writeFileSync(out, manual(c));
-    console.log(`${manualFile}: generated`);
+    files = manualFiles(c.manualFile);
+    for (const lang of LANGS) {
+      const out = path.join(root, files[lang]);
+      mkdirSync(path.dirname(out), { recursive: true });
+      writeFileSync(out, manual(c, lang, path.basename(files[lang === "ja" ? "en" : "ja"])));
+      console.log(`${files[lang]}: generated`);
+    }
   } catch (e) {
-    console.log(`${manualFile}: skipped (${e.message})`);
+    console.log(`${files.en}, ${files.ja}: skipped (${e.message})`);
   }
   // worktree でも、どのクライアントでも同じ形で解決できるよう git からルートを引く
   // node が無い環境ではフックが静かに無効化されないよう、終了コード 2（ブロック）で理由を出して止める
@@ -258,13 +261,20 @@ function install(target) {
   console.error(`note: commit ${DIR}/ and the hook settings so worktrees contain them. Codex requires trusting the hook manually.`);
 }
 
-// 運用マニュアルを標準出力へ（--out <file> でファイルへ保存）。配布先のメンバー向けなので日本語
+// 運用マニュアルを標準出力へ（--lang ja|en で言語を選ぶ。既定は ja。--out <file> でファイルへ保存）
 function manualCmd(args) {
-  const i = args.indexOf("--out");
-  const text = manual(cfg);
-  if (i < 0) return process.stdout.write(text);
-  if (!args[i + 1]) die("--out requires a file path");
-  const out = path.resolve(args[i + 1]);
+  const opt = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    if (!args[i + 1]) die(`${name} requires a value`);
+    return args[i + 1];
+  };
+  const lang = opt("--lang") ?? "ja";
+  if (!LANGS.includes(lang)) die(`--lang must be one of ${LANGS.join(", ")}`);
+  const text = manual(cfg, lang);
+  const file = opt("--out");
+  if (!file) return process.stdout.write(text);
+  const out = path.resolve(file);
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, text);
   console.error(`written: ${out}`);
