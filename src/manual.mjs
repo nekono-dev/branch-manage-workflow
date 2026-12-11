@@ -1,13 +1,16 @@
 // 設定からブランチ運用マニュアル（Markdown、Mermaid の gitGraph 入り）を生成する
 
-// 色を使わない見た目（黒の細線、ブランチ名は白地に黒枠）。
-// themeVariables だけでも白黒で読める（ブランチ名は黒地に白文字）。themeCSS を解釈する描画環境では細線にする。
+// 色を使わない見た目（グレーの線、ブランチ名とタグは白地に黒文字）。
+// 図の背景は透過で、描画側の背景（白・ダークモードの暗色）がそのまま見える。mermaid は svg 自体に背景を塗れないため、
+// 線とコミットは明るい背景でも暗い背景でも読める中間のグレーにし、文字は白地の枠で囲んで読めるようにする。
+// themeVariables だけでも読める（ブランチ名は灰地に白文字）。themeCSS を解釈する描画環境では細線にする。
+const LINE = "#7a7a7a";
 const range = Array.from({ length: 8 }, (_, i) => i);
 function initConfig(mainBranchName) {
   const themeVariables = {
-    background: "#ffffff", lineColor: "#000000", primaryColor: "#ffffff", secondaryColor: "#ffffff", tertiaryColor: "#ffffff", mainBkg: "#ffffff",
+    background: "#ffffff", lineColor: LINE, primaryColor: "#ffffff", secondaryColor: "#ffffff", tertiaryColor: "#ffffff", mainBkg: "#ffffff",
     commitLabelColor: "#000000", commitLabelBackground: "#ffffff", tagLabelColor: "#000000", tagLabelBackground: "#ffffff", tagLabelBorder: "#000000",
-    ...Object.fromEntries(range.flatMap((i) => [[`git${i}`, "#000000"], [`gitInv${i}`, "#ffffff"], [`gitBranchLabel${i}`, "#ffffff"]])),
+    ...Object.fromEntries(range.flatMap((i) => [[`git${i}`, LINE], [`gitInv${i}`, "#ffffff"], [`gitBranchLabel${i}`, "#ffffff"]])),
   };
   const themeCSS =
     ".arrow{stroke-width:2px !important}.commit{stroke-width:2px !important}" +

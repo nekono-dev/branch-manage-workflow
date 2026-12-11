@@ -53,11 +53,11 @@ test("PR が任意のブランチは表に --pr と出る", () => {
   const m = manual(parseConfig({ branches: { main: { protected: true }, develop: { parent: "main", pr: "optional" } } }));
   assert.ok(m.includes("| `develop` | - | 可 | `main` | `--pr` を付けたときだけ作る |"));
 });
-test("図の init は色なし（黒白）の設定になる", () => {
+test("図の init は色なし（グレー線・白地の文字枠）で、背景色に依存せず読める設定になる", () => {
   const g = gitGraph(full);
   const init = JSON.parse(g.split("\n")[0].replace(/^%%\{init: /, "").replace(/\}%%$/, ""));
   assert.equal(init.theme, "base");
-  assert.ok(Object.entries(init.themeVariables).filter(([k]) => /^git\d$/.test(k)).every(([, v]) => v === "#000000"));
+  assert.ok(Object.entries(init.themeVariables).filter(([k]) => /^git\d$/.test(k)).every(([, v]) => v === "#7a7a7a"));
   assert.match(init.themeCSS, /stroke-width:2px/);
 });
 test("親を持つ保護ブランチが無い設定では「親の変更を取り込む」を出さない。default が無ければ完全名で案内する", () => {
