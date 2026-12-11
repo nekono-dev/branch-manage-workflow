@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // branch-manage-workflow 最小CLI: start / finish / hook / install / manual
 // 出力はエージェントが読むためトークン効率の良い英語で統一する
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,24 +89,39 @@ function start(args) {
   const dir = wtDirOf(branch);
   if (existsSync(dir)) die(`already exists: ${dir}`);
   const ok = (a) => { try { run("git", a, { cwd: root, stdio: "pipe" }); return true; } catch { return false; } };
-  const remote = ok(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+  // 正本はリモート。存在確認は ls-remote で行い、「無い」と「通信できない」を区別する（後者を「無い」と誤判定して親から作り直すと履歴が分岐するため）
+  const ls = spawnSync("git", ["ls-remote", "--exit-code", "--heads", "origin", branch], { cwd: root, encoding: "utf8" });
+  if (ls.status !== 0 && ls.status !== 2) die(`cannot reach origin to look up ${branch}; ${(ls.stderr || "").trim()}`);
+  const remote = ls.status === 0;
+  if (remote && !ok(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])) die(`failed to fetch origin/${branch}`);
   const local = ok(["rev-parse", "--verify", "-q", `refs/heads/${branch}`]);
+  // 親の参照: origin の最新を優先し、取れなければローカルの親（警告する）
+  const parentRef = () => {
+    if (ok(["fetch", "origin", entry.parent])) return `origin/${entry.parent}`;
+    console.error(`warning: failed to fetch origin/${entry.parent}; using local ${entry.parent}`);
+    return entry.parent;
+  };
   let state;
-  if (local) {
-    // リモートが先行していれば追従し、分岐していれば手作業を求める。ローカルが先行ならそのまま使う
-    if (remote && ok(["merge-base", "--is-ancestor", branch, `origin/${branch}`])) run("git", ["branch", "-f", branch, `origin/${branch}`], { cwd: root });
-    else if (remote && !ok(["merge-base", "--is-ancestor", `origin/${branch}`, branch])) die(`local ${branch} diverged from origin/${branch}; resolve manually`);
-    run("git", ["worktree", "add", dir, branch], { cwd: root });
-    state = "resumed";
-  } else if (remote) {
-    run("git", ["worktree", "add", "-b", branch, dir, `origin/${branch}`], { cwd: root });
+  if (remote) {
+    if (local) {
+      // リモートが先行していれば追従し、分岐していれば手作業を求める。ローカルが先行（未 push あり）ならそのまま使う
+      if (ok(["merge-base", "--is-ancestor", branch, `origin/${branch}`])) run("git", ["branch", "-f", branch, `origin/${branch}`], { cwd: root });
+      else if (!ok(["merge-base", "--is-ancestor", `origin/${branch}`, branch])) die(`local ${branch} diverged from origin/${branch}; resolve manually`);
+      run("git", ["worktree", "add", dir, branch], { cwd: root });
+    } else run("git", ["worktree", "add", "-b", branch, dir, `origin/${branch}`], { cwd: root });
     state = "resumed";
   } else {
-    // 新規: 親から切る（origin の最新を優先し、なければローカル）。親のない固定名は作れない
+    // リモートに無い: 親の最新 HEAD から作る。親のない固定名は作れない
     if (!entry.pattern || !entry.parent) die(`branch ${branch} does not exist and cannot be created (no parent)`);
-    const parent = entry.parent;
-    run("git", ["worktree", "add", "-b", branch, dir, ok(["fetch", "origin", parent]) ? `origin/${parent}` : parent], { cwd: root });
-    state = `created from ${parent}`;
+    const base = parentRef();
+    if (local) {
+      // 親に無い独自コミットを持つローカルは未 push の作業とみなして止める。無ければ残骸なので消して作り直す
+      const own = Number(run("git", ["rev-list", "--count", branch, `^${base}`], { cwd: root }));
+      if (own > 0) die(`local ${branch} has ${own} commit(s) not in ${entry.parent} and origin has no ${branch}; push it (git push -u origin ${branch}) or delete it (git branch -D ${branch}) first`);
+      run("git", ["branch", "-D", branch], { cwd: root });
+    }
+    run("git", ["worktree", "add", "-b", branch, dir, base], { cwd: root });
+    state = `created from ${entry.parent}`;
   }
   console.error(`${state === "resumed" ? "resumed" : "created"}: ${branch}${state === "resumed" ? "" : ` (${state.slice(8)})`}`);
   const copied = copyIgnored(dir);
@@ -139,12 +154,17 @@ function finish(args) {
     const existing = run("gh", ["pr", "list", "--head", branch, "--base", entry.parent, "--json", "url", "--jq", ".[0].url"], { cwd });
     console.log(existing || run("gh", ["pr", "create", "--base", entry.parent, "--head", branch, "--fill"], { cwd }));
   } else console.error(`pushed: ${branch} (no PR)`);
-  // .worktree 配下の作業場所だけ片付ける（メインの作業コピーや他の場所は残す）。ブランチは消さない
+  // .worktree 配下の作業場所だけ片付ける（メインの作業コピーや他の場所は残す）。
+  // 片付けた場合は、push 済み（origin と同じ位置）のローカルブランチも消す。再開は常にリモートから行う
   const rel = path.relative(path.join(root, ".worktree"), cwd);
   if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+    const synced = run("git", ["rev-parse", "HEAD"], { cwd }) === run("git", ["rev-parse", `refs/remotes/origin/${branch}`], { cwd });
     run("git", ["worktree", "remove", cwd], { cwd: root });
-    console.error(`done: worktree removed. return to the original checkout: cd ${root}`);
-  } else console.error("done: worktree kept (not under .worktree)");
+    if (synced) {
+      run("git", ["branch", "-D", branch], { cwd: root });
+      console.error(`done: worktree and local branch removed (resume from origin/${branch}). return to the original checkout: cd ${root}`);
+    } else console.error(`done: worktree removed; local ${branch} kept (differs from origin/${branch}). return to the original checkout: cd ${root}`);
+  } else console.error("done: worktree and local branch kept (not under .worktree)");
 }
 
 // 起点ブランチ上での「上位ブランチの取り込み」の状態を調べる（guard の例外判定用）

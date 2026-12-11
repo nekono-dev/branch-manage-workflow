@@ -45,7 +45,7 @@ test("start: 新規作成 → 再開、finish: 直接コミット型は PR な�
   assert.equal(f.status, 0, f.stderr);
   assert.match(f.stderr, /pushed: release\/v0\.1 \(no PR\)/);
   assert.ok(!existsSync(dir), "worktree は片付く");
-  assert.match(git(repo, "branch", "--list", "release/v0.1"), /release\/v0\.1/); // ブランチは残る
+  assert.equal(git(repo, "branch", "--list", "release/v0.1"), ""); // ローカルブランチも消える
   assert.match(git(origin, "branch", "--list", "release/v0.1"), /release\/v0\.1/); // push 済み
 
   // 再実行すると既存のブランチを開き直す
@@ -95,4 +95,41 @@ test("finish: 保護ブランチ・PR 必須への --no-pr・PR なしへの --p
   const at = (cwd, ...a) => spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "finish", ...a], { cwd, encoding: "utf8", env: GIT_ENV });
   assert.match(at(dev, "--no-pr").stderr, /requires a PR/);
   assert.match(at(rel, "--pr").stderr, /does not create PRs/);
+});
+
+test("start: リモートに無ければ親の最新から作り直す（残骸のローカルは消す）", () => {
+  const { repo, bmw } = setup(CONFIG);
+  git(repo, "branch", "dev/stale", "main"); // 親と同じ位置の残骸
+  const r = bmw("start", "stale");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /created: dev\/stale \(from main\)/);
+});
+
+test("start: リモートに無く、ローカルに独自コミットがあればエラー", () => {
+  const { repo, bmw } = setup(CONFIG);
+  const dir = bmw("start", "foo").stdout.trim();
+  writeFileSync(path.join(dir, "c.txt"), "c");
+  execFileSync("sh", ["-c", "git add -A && git commit -qm c"], { cwd: dir, env: GIT_ENV });
+  git(repo, "worktree", "remove", "--force", dir);
+  const r = bmw("start", "foo");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /not in main/);
+  assert.match(git(repo, "branch", "--list", "dev/foo"), /dev\/foo/); // 消されていない
+});
+
+test("start: origin に繋がらないときは作り直さずエラー", () => {
+  const { repo, bmw } = setup(CONFIG);
+  git(repo, "remote", "set-url", "origin", path.join(repo, "no-such-origin"));
+  const r = bmw("start", "foo");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /cannot reach origin/);
+});
+
+test("finish: .worktree 外で開いている枝はブランチも残す", () => {
+  const { repo, bmw } = setup(CONFIG);
+  git(repo, "checkout", "-q", "-b", "release/v9");
+  const f = bmw("finish");
+  assert.equal(f.status, 0, f.stderr);
+  assert.match(f.stderr, /kept/);
+  assert.match(git(repo, "branch", "--list", "release/v9"), /release\/v9/);
 });

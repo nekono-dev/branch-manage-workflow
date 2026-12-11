@@ -43,7 +43,7 @@ gitGraph
 
 ## 手順
 
-1. 作業場所を用意する: `node .branch-manage-workflow/bmw.mjs start <名前>`。短縮名は既定の `dev/*` として扱い（`dev/<名前>`）、別の種類は完全名で指定する（例: `start fix/<名前>`）。ブランチが既にあれば開き直して作業を再開し、なければ親から新しく切る
+1. 作業場所を用意する: `node .branch-manage-workflow/bmw.mjs start <名前>`。短縮名は既定の `dev/*` として扱い（`dev/<名前>`）、別の種類は完全名で指定する（例: `start fix/<名前>`）。リモートにブランチがあればそれを取得して作業を再開し、なければ親の最新から新しく切る
 2. `.worktree/<ブランチ名の / を - にした名前>` で作業してコミットする
-3. 終える: `node .branch-manage-workflow/bmw.mjs finish`。push し、PR が必須のブランチは親への PR を作ります（PR が任意のブランチは `--pr` を付けたときだけ、PR を作らない種類は push のみ）。最後に worktree を片付けます。ブランチ自体は残る
+3. 終える: `node .branch-manage-workflow/bmw.mjs finish`。push し、PR が必須のブランチは親への PR を作ります（PR が任意のブランチは `--pr` を付けたときだけ、PR を作らない種類は push のみ）。最後に worktree とローカルブランチを片付けます（push 済みのため、リモートに残る）
 4. 保護されたブランチが親を持つ場合（たとえば `develop` と `main`）、親の変更を取り込む: 作業ブランチを作らず、そのブランチ上で `git merge <親>` → 競合があれば手作業で解消して `git commit` → `git push`。この操作だけはフックが許可します（親の取り込みだけを含む場合に限る）。
