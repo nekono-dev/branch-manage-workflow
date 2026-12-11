@@ -81,19 +81,24 @@ function start(args) {
   const branch = branchNameOf(name);
   const entry = resolveBranch(cfg, branch);
   if (entry.protected) die(`${branch} is protected; start a branch cut from it (${Object.values(cfg.branches).filter((e) => e.parent === branch).map((e) => e.key).join(", ") || "none configured"})`);
-  const open = checkedOutAt(branch, root);
-  if (open) {
-    console.error(`resumed: ${branch} (already checked out)`);
-    return console.log(open);
-  }
-  const dir = wtDirOf(branch);
-  if (existsSync(dir)) die(`already exists: ${dir}`);
-  const ok = (a) => { try { run("git", a, { cwd: root, stdio: "pipe" }); return true; } catch { return false; } };
+  const ok = (a, cwd = root) => { try { run("git", a, { cwd, stdio: "pipe" }); return true; } catch { return false; } };
   // 正本はリモート。存在確認は ls-remote で行い、「無い」と「通信できない」を区別する（後者を「無い」と誤判定して親から作り直すと履歴が分岐するため）
   const ls = spawnSync("git", ["ls-remote", "--exit-code", "--heads", "origin", branch], { cwd: root, encoding: "utf8" });
   if (ls.status !== 0 && ls.status !== 2) die(`cannot reach origin to look up ${branch}; ${(ls.stderr || "").trim()}`);
   const remote = ls.status === 0;
   if (remote && !ok(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])) die(`failed to fetch origin/${branch}`);
+  const open = checkedOutAt(branch, root);
+  if (open) {
+    // すでに開いている: リモートが先行していれば、その位置までローカルを進める（早送り）。分岐や衝突は手作業を求める
+    if (remote && !ok(["merge-base", "--is-ancestor", `origin/${branch}`, branch], open)) {
+      if (!ok(["merge-base", "--is-ancestor", branch, `origin/${branch}`], open)) die(`local ${branch} diverged from origin/${branch}; resolve manually in ${open}`);
+      if (!ok(["merge", "--ff-only", `origin/${branch}`], open)) die(`cannot fast-forward ${branch} to origin/${branch} (uncommitted changes conflict?); resolve manually in ${open}`);
+      console.error(`resumed: ${branch} (already checked out; fast-forwarded to origin/${branch})`);
+    } else console.error(`resumed: ${branch} (already checked out)`);
+    return console.log(open);
+  }
+  const dir = wtDirOf(branch);
+  if (existsSync(dir)) die(`already exists: ${dir}`);
   const local = ok(["rev-parse", "--verify", "-q", `refs/heads/${branch}`]);
   // 親の参照: origin の最新を優先し、取れなければローカルの親（警告する）
   const parentRef = () => {

@@ -15,15 +15,15 @@ test("install でマニュアルが生成され、再実行で設定の変更が
   const out = install(repo);
   const manualFile = path.join(repo, "docs/BRANCHES.md");
   assert.match(out, /docs\/BRANCHES\.md: generated/);
-  assert.match(readFileSync(manualFile, "utf8"), /\| `dev\/\*`（start の既定） \| - \| いいえ \| `main` \|/);
+  assert.match(readFileSync(manualFile, "utf8"), /\| `dev\/\*`（`start` の既定） \| - \| 可 \| `main` \|/);
 
   // 設定を変えて更新（再 install）すると、マニュアルも更新される。config.json は上書きされない
   const cfg = path.join(repo, ".branch-manage-workflow/config.json");
   writeFileSync(cfg, JSON.stringify({ branches: { main: { protected: true }, develop: { role: "統合", parent: "main", protected: true }, "dev/*": { parent: "develop" } }, default: "dev/*" }));
   install(repo);
   const m = readFileSync(manualFile, "utf8");
-  assert.match(m, /\| `develop` \| 統合 \| はい \| `main` \|/);
-  assert.match(m, /\| `dev\/\*`（start の既定） \| - \| いいえ \| `develop` \|/);
+  assert.match(m, /\| `develop` \| 統合 \| 不可 \| `main` \|/);
+  assert.match(m, /\| `dev\/\*`（`start` の既定） \| - \| 可 \| `develop` \|/);
   assert.match(readFileSync(cfg, "utf8"), /develop/);
 });
 

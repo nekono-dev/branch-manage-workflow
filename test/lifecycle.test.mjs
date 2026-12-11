@@ -133,3 +133,35 @@ test("finish: .worktree 外で開いている枝はブランチも残す", () =>
   assert.match(f.stderr, /kept/);
   assert.match(git(repo, "branch", "--list", "release/v9"), /release\/v9/);
 });
+
+// 別のマシンを模して、origin の枝に直接コミットを足す
+function pushFromElsewhere(origin, branch, file) {
+  const other = mkdtempSync(path.join(tmpdir(), "bmw-o-"));
+  execFileSync("git", ["clone", "-q", "-b", branch, origin, other], { env: GIT_ENV });
+  writeFileSync(path.join(other, file), file);
+  execFileSync("sh", ["-c", `git add -A && git commit -qm ${file} && git push -q origin ${branch}`], { cwd: other, env: GIT_ENV });
+}
+
+test("start: 開いている作業場所は、リモートが先行していればその位置まで進める", () => {
+  const { origin, bmw } = setup(CONFIG);
+  const dir = bmw("start", "foo").stdout.trim();
+  execFileSync("git", ["push", "-q", "-u", "origin", "dev/foo"], { cwd: dir, env: GIT_ENV });
+  pushFromElsewhere(origin, "dev/foo", "remote.txt");
+  const r = bmw("start", "foo");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /fast-forwarded/);
+  assert.ok(existsSync(path.join(dir, "remote.txt")));
+});
+
+test("start: 開いている作業場所で、ローカルとリモートが分岐していればエラー", () => {
+  const { origin, bmw } = setup(CONFIG);
+  const dir = bmw("start", "foo").stdout.trim();
+  execFileSync("git", ["push", "-q", "-u", "origin", "dev/foo"], { cwd: dir, env: GIT_ENV });
+  pushFromElsewhere(origin, "dev/foo", "remote.txt");
+  writeFileSync(path.join(dir, "local.txt"), "l");
+  execFileSync("sh", ["-c", "git add -A && git commit -qm l"], { cwd: dir, env: GIT_ENV });
+  const r = bmw("start", "foo");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /diverged/);
+  assert.ok(!existsSync(path.join(dir, "remote.txt")));
+});
