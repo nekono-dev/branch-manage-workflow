@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // branch-manage-workflow 最小CLI: start / finish / hook / install / manual
 // 出力はエージェントが読むためトークン効率の良い英語で統一する
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
-import { INITIAL_CONFIG, loadConfig, resolveBranch } from "./config.mjs";
+import { DEFAULT_MANUAL_FILE, INITIAL_CONFIG, loadConfig, resolveBranch } from "./config.mjs";
 import { addHook } from "./install.mjs";
-import { manual } from "./manual.mjs";
+import { LANGS, manual, manualFiles } from "./manual.mjs";
 
 const run = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], ...opts }).trim();
@@ -81,32 +81,52 @@ function start(args) {
   const branch = branchNameOf(name);
   const entry = resolveBranch(cfg, branch);
   if (entry.protected) die(`${branch} is protected; start a branch cut from it (${Object.values(cfg.branches).filter((e) => e.parent === branch).map((e) => e.key).join(", ") || "none configured"})`);
+  const ok = (a, cwd = root) => { try { run("git", a, { cwd, stdio: "pipe" }); return true; } catch { return false; } };
+  // 正本はリモート。存在確認は ls-remote で行い、「無い」と「通信できない」を区別する（後者を「無い」と誤判定して親から作り直すと履歴が分岐するため）
+  const ls = spawnSync("git", ["ls-remote", "--exit-code", "--heads", "origin", branch], { cwd: root, encoding: "utf8" });
+  if (ls.status !== 0 && ls.status !== 2) die(`cannot reach origin to look up ${branch}; ${(ls.stderr || "").trim()}`);
+  const remote = ls.status === 0;
+  if (remote && !ok(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])) die(`failed to fetch origin/${branch}`);
   const open = checkedOutAt(branch, root);
   if (open) {
-    console.error(`resumed: ${branch} (already checked out)`);
+    // すでに開いている: リモートが先行していれば、その位置までローカルを進める（早送り）。分岐や衝突は手作業を求める
+    if (remote && !ok(["merge-base", "--is-ancestor", `origin/${branch}`, branch], open)) {
+      if (!ok(["merge-base", "--is-ancestor", branch, `origin/${branch}`], open)) die(`local ${branch} diverged from origin/${branch}; resolve manually in ${open}`);
+      if (!ok(["merge", "--ff-only", `origin/${branch}`], open)) die(`cannot fast-forward ${branch} to origin/${branch} (uncommitted changes conflict?); resolve manually in ${open}`);
+      console.error(`resumed: ${branch} (already checked out; fast-forwarded to origin/${branch})`);
+    } else console.error(`resumed: ${branch} (already checked out)`);
     return console.log(open);
   }
   const dir = wtDirOf(branch);
   if (existsSync(dir)) die(`already exists: ${dir}`);
-  const ok = (a) => { try { run("git", a, { cwd: root, stdio: "pipe" }); return true; } catch { return false; } };
-  const remote = ok(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
   const local = ok(["rev-parse", "--verify", "-q", `refs/heads/${branch}`]);
+  // 親の参照: origin の最新を優先し、取れなければローカルの親（警告する）
+  const parentRef = () => {
+    if (ok(["fetch", "origin", entry.parent])) return `origin/${entry.parent}`;
+    console.error(`warning: failed to fetch origin/${entry.parent}; using local ${entry.parent}`);
+    return entry.parent;
+  };
   let state;
-  if (local) {
-    // リモートが先行していれば追従し、分岐していれば手作業を求める。ローカルが先行ならそのまま使う
-    if (remote && ok(["merge-base", "--is-ancestor", branch, `origin/${branch}`])) run("git", ["branch", "-f", branch, `origin/${branch}`], { cwd: root });
-    else if (remote && !ok(["merge-base", "--is-ancestor", `origin/${branch}`, branch])) die(`local ${branch} diverged from origin/${branch}; resolve manually`);
-    run("git", ["worktree", "add", dir, branch], { cwd: root });
-    state = "resumed";
-  } else if (remote) {
-    run("git", ["worktree", "add", "-b", branch, dir, `origin/${branch}`], { cwd: root });
+  if (remote) {
+    if (local) {
+      // リモートが先行していれば追従し、分岐していれば手作業を求める。ローカルが先行（未 push あり）ならそのまま使う
+      if (ok(["merge-base", "--is-ancestor", branch, `origin/${branch}`])) run("git", ["branch", "-f", branch, `origin/${branch}`], { cwd: root });
+      else if (!ok(["merge-base", "--is-ancestor", `origin/${branch}`, branch])) die(`local ${branch} diverged from origin/${branch}; resolve manually`);
+      run("git", ["worktree", "add", dir, branch], { cwd: root });
+    } else run("git", ["worktree", "add", "-b", branch, dir, `origin/${branch}`], { cwd: root });
     state = "resumed";
   } else {
-    // 新規: 親から切る（origin の最新を優先し、なければローカル）。親のない固定名は作れない
+    // リモートに無い: 親の最新 HEAD から作る。親のない固定名は作れない
     if (!entry.pattern || !entry.parent) die(`branch ${branch} does not exist and cannot be created (no parent)`);
-    const parent = entry.parent;
-    run("git", ["worktree", "add", "-b", branch, dir, ok(["fetch", "origin", parent]) ? `origin/${parent}` : parent], { cwd: root });
-    state = `created from ${parent}`;
+    const base = parentRef();
+    if (local) {
+      // 親に無い独自コミットを持つローカルは未 push の作業とみなして止める。無ければ残骸なので消して作り直す
+      const own = Number(run("git", ["rev-list", "--count", branch, `^${base}`], { cwd: root }));
+      if (own > 0) die(`local ${branch} has ${own} commit(s) not in ${entry.parent} and origin has no ${branch}; push it (git push -u origin ${branch}) or delete it (git branch -D ${branch}) first`);
+      run("git", ["branch", "-D", branch], { cwd: root });
+    }
+    run("git", ["worktree", "add", "-b", branch, dir, base], { cwd: root });
+    state = `created from ${entry.parent}`;
   }
   console.error(`${state === "resumed" ? "resumed" : "created"}: ${branch}${state === "resumed" ? "" : ` (${state.slice(8)})`}`);
   const copied = copyIgnored(dir);
@@ -139,12 +159,17 @@ function finish(args) {
     const existing = run("gh", ["pr", "list", "--head", branch, "--base", entry.parent, "--json", "url", "--jq", ".[0].url"], { cwd });
     console.log(existing || run("gh", ["pr", "create", "--base", entry.parent, "--head", branch, "--fill"], { cwd }));
   } else console.error(`pushed: ${branch} (no PR)`);
-  // .worktree 配下の作業場所だけ片付ける（メインの作業コピーや他の場所は残す）。ブランチは消さない
+  // .worktree 配下の作業場所だけ片付ける（メインの作業コピーや他の場所は残す）。
+  // 片付けた場合は、push 済み（origin と同じ位置）のローカルブランチも消す。再開は常にリモートから行う
   const rel = path.relative(path.join(root, ".worktree"), cwd);
   if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+    const synced = run("git", ["rev-parse", "HEAD"], { cwd }) === run("git", ["rev-parse", `refs/remotes/origin/${branch}`], { cwd });
     run("git", ["worktree", "remove", cwd], { cwd: root });
-    console.error(`done: worktree removed. return to the original checkout: cd ${root}`);
-  } else console.error("done: worktree kept (not under .worktree)");
+    if (synced) {
+      run("git", ["branch", "-D", branch], { cwd: root });
+      console.error(`done: worktree and local branch removed (resume from origin/${branch}). return to the original checkout: cd ${root}`);
+    } else console.error(`done: worktree removed; local ${branch} kept (differs from origin/${branch}). return to the original checkout: cd ${root}`);
+  } else console.error("done: worktree and local branch kept (not under .worktree)");
 }
 
 // 起点ブランチ上での「上位ブランチの取り込み」の状態を調べる（guard の例外判定用）
@@ -203,17 +228,20 @@ function install(target) {
     writeFileSync(cfgFile, JSON.stringify(INITIAL_CONFIG, null, 2) + "\n");
     console.log(`${DIR}/config.json: created (edit branches, default)`);
   } else console.log(`${DIR}/config.json: kept`);
-  // 配備先の設定からマニュアルを生成する（install と更新のたびに最新にする）。出力先は設定の manualFile（既定 docs/BRANCHES.md）
-  let manualFile = "docs/BRANCHES.md";
+  // 配備先の設定からマニュアルを生成する（install と更新のたびに最新にする）。
+  // 英語版の出力先は設定の manualFile（既定 docs/branch-rule.md）、日本語版は同じ場所の _ja 付き。互いに切り替えリンクを持つ
+  let files = manualFiles(DEFAULT_MANUAL_FILE);
   try {
     const c = loadConfig(dest);
-    manualFile = c.manualFile;
-    const out = path.join(root, manualFile);
-    mkdirSync(path.dirname(out), { recursive: true });
-    writeFileSync(out, manual(c));
-    console.log(`${manualFile}: generated`);
+    files = manualFiles(c.manualFile);
+    for (const lang of LANGS) {
+      const out = path.join(root, files[lang]);
+      mkdirSync(path.dirname(out), { recursive: true });
+      writeFileSync(out, manual(c, lang, path.basename(files[lang === "ja" ? "en" : "ja"])));
+      console.log(`${files[lang]}: generated`);
+    }
   } catch (e) {
-    console.log(`${manualFile}: skipped (${e.message})`);
+    console.log(`${files.en}, ${files.ja}: skipped (${e.message})`);
   }
   // worktree でも、どのクライアントでも同じ形で解決できるよう git からルートを引く
   // node が無い環境ではフックが静かに無効化されないよう、終了コード 2（ブロック）で理由を出して止める
@@ -233,16 +261,28 @@ function install(target) {
   console.error(`note: commit ${DIR}/ and the hook settings so worktrees contain them. Codex requires trusting the hook manually.`);
 }
 
-// 運用マニュアルを標準出力へ（--out <file> でファイルへ保存）。配布先のメンバー向けなので日本語
+// 運用マニュアルを出力する。--lang ja|en で1言語だけ、省略すると日本語・英語の両方。
+// 標準出力へ出すか、--out <file> でファイルへ保存する（両言語のときは install と同じく、<file> が英語版、同じ場所の _ja 付きが日本語版で、互いに切り替えリンクを持つ）
 function manualCmd(args) {
-  const i = args.indexOf("--out");
-  const text = manual(cfg);
-  if (i < 0) return process.stdout.write(text);
-  if (!args[i + 1]) die("--out requires a file path");
-  const out = path.resolve(args[i + 1]);
-  mkdirSync(path.dirname(out), { recursive: true });
-  writeFileSync(out, text);
-  console.error(`written: ${out}`);
+  const opt = (name) => {
+    const i = args.indexOf(name);
+    if (i < 0) return null;
+    if (!args[i + 1]) die(`${name} requires a value`);
+    return args[i + 1];
+  };
+  const lang = opt("--lang");
+  if (lang && !LANGS.includes(lang)) die(`--lang must be one of ${LANGS.join(", ")}`);
+  const file = opt("--out");
+  const write = (f, text) => {
+    const out = path.resolve(f);
+    mkdirSync(path.dirname(out), { recursive: true });
+    writeFileSync(out, text);
+    console.error(`written: ${out}`);
+  };
+  if (lang) return file ? write(file, manual(cfg, lang)) : process.stdout.write(manual(cfg, lang));
+  if (!file) return process.stdout.write(LANGS.map((l) => manual(cfg, l)).join("\n---\n\n"));
+  const files = manualFiles(file);
+  for (const l of LANGS) write(files[l], manual(cfg, l, path.basename(files[l === "ja" ? "en" : "ja"])));
 }
 
 const [cmd, arg] = process.argv.slice(2);

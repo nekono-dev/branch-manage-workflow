@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseConfig } from "../src/config.mjs";
-import { gitGraph, manual } from "../src/manual.mjs";
+import { gitGraph, manual, manualFiles } from "../src/manual.mjs";
 
 const full = parseConfig({
   default: "dev/*",
   branches: {
-    main: { role: "リリース", protected: true },
-    develop: { role: "統合", parent: "main", protected: true },
+    main: { protected: true },
+    develop: { parent: "main", protected: true },
     "dev/*": { parent: "develop" },
     "fix/*": { parent: "main" },
-    "release/*": { role: "リリース版", parent: "main", pr: "none" },
+    "release/*": { parent: "main", pr: "none" },
   },
 });
 
@@ -33,26 +33,63 @@ test("親のない固定名が複数あっても図を作れる", () => {
 test("マニュアルに表・図・手順が含まれる", () => {
   const m = manual(full);
   for (const k of [
-    "## ブランチ一覧",
+    "## ブランチの種類",
     "```mermaid",
     "gitGraph",
     "start <名前>",
-    "| `main` | リリース | はい | - | - |",
-    "| `develop` | 統合 | はい | `main` | - |",
-    "| `dev/*`（start の既定） | - | いいえ | `develop` | 必ず作る |",
-    "| `release/*` | リリース版 | いいえ | `main` | 作らない |",
+    "| `main` | 不可 | - | - |",
+    "| `develop` | 不可 | `main` | - |",
+    "| `dev/*`（`start` の既定） | 可 | `develop` | 必ず作る |",
+    "| `release/*` | 可 | `main` | 作らない |",
+    "例: `start fix/<名前>`",
+    ".worktree/dev-<名前>",
+    "## 親の変更を取り込む",
+    "`develop`（親: `main`）",
     "作業ブランチ同士の結合は自由",
   ])
     assert.ok(m.includes(k), k);
 });
 test("PR が任意のブランチは表に --pr と出る", () => {
   const m = manual(parseConfig({ branches: { main: { protected: true }, develop: { parent: "main", pr: "optional" } } }));
-  assert.ok(m.includes("| `develop` | - | いいえ | `main` | `--pr` で作る |"));
+  assert.ok(m.includes("| `develop` | 可 | `main` | `--pr` を付けたときだけ作る |"));
 });
-test("図の init は色なし（黒白）の設定になる", () => {
+test("図の init は色なし（グレー線・白地の文字枠）で、背景色に依存せず読める設定になる", () => {
   const g = gitGraph(full);
   const init = JSON.parse(g.split("\n")[0].replace(/^%%\{init: /, "").replace(/\}%%$/, ""));
   assert.equal(init.theme, "base");
-  assert.ok(Object.entries(init.themeVariables).filter(([k]) => /^git\d$/.test(k)).every(([, v]) => v === "#000000"));
+  assert.ok(Object.entries(init.themeVariables).filter(([k]) => /^git\d$/.test(k)).every(([, v]) => v === "#7a7a7a"));
   assert.match(init.themeCSS, /stroke-width:2px/);
+});
+test("親を持つ保護ブランチが無い設定では「親の変更を取り込む」を出さない。default が無ければ完全名で案内する", () => {
+  const m = manual(parseConfig({ branches: { main: { protected: true }, "release/*": { parent: "main", pr: "none" } } }));
+  assert.ok(!m.includes("## 親の変更を取り込む"));
+  assert.ok(m.includes("完全名（例: `release/v1`）"));
+  assert.ok(!m.includes("例: `start fix/"));
+});
+test("英語版は表・手順・親の取り込み・用語が英語で、設定のブランチ名が入る", () => {
+  const m = manual(full, "en", "branch-rule_ja.md");
+  for (const k of [
+    "**English** | [日本語](branch-rule_ja.md)",
+    "# Branch rules",
+    "## Kinds of branches",
+    "```mermaid",
+    "| `develop` | Not allowed | `main` | - |",
+    "| `dev/*` (default for `start`) | Allowed | `develop` | Always |",
+    "| `release/*` | Allowed | `main` | Never |",
+    "e.g. `start fix/<name>`",
+    ".worktree/dev-<name>",
+    "## Merging the parent into a branch",
+    "`develop` (parent: `main`)",
+    "## Glossary",
+  ])
+    assert.ok(m.includes(k), k);
+  assert.ok(!/[ぁ-ん]/.test(m.replace(/日本語/g, ""))); // 切り替えリンクの「日本語」以外に日本語が残らない
+});
+test("日本語版の冒頭には英語版への切り替えリンクがある。リンクを渡さなければ付かない", () => {
+  assert.ok(manual(full, "ja", "branch-rule.md").startsWith("**日本語** | [English](branch-rule.md)\n\n# ブランチ運用"));
+  assert.ok(manual(full).startsWith("# ブランチ運用"));
+});
+test("出力先: 設定の manualFile が英語版、日本語版は拡張子の前に _ja を付ける", () => {
+  assert.deepEqual(manualFiles("docs/branch-rule.md"), { en: "docs/branch-rule.md", ja: "docs/branch-rule_ja.md" });
+  assert.deepEqual(manualFiles("guide/x"), { en: "guide/x", ja: "guide/x_ja" });
 });

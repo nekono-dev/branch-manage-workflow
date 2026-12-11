@@ -1,8 +1,8 @@
 {
   "default": "dev/*",
   "branches": {
-    "main": { "role": "リリース", "protected": true },
-    "develop": { "role": "統合ブランチ", "parent": "main", "pr": "optional" },
+    "main": { "protected": true },
+    "develop": { "parent": "main", "pr": "optional" },
     "dev/*": { "parent": "develop" },
     "fix/*": { "parent": "main" }
   }

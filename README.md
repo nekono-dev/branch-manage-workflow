@@ -15,7 +15,7 @@ npx -y github:nekono-dev/branch-manage-workflow install
 
 - 導入先を別の場所にする場合は末尾にパスを付ける（`... install <導入先リポジトリ>`）。
 - 更新も同じコマンド。スクリプトとフックを最新にし、`config.json` は上書きしない。
-- 導入・更新のたびに、配備先の `config.json` から運用マニュアルを `docs/BRANCHES.md` に生成する（設定が不正な場合はマニュアルの生成だけ skipped になる）。設定を変えたら `install` を再実行すると更新される。出力先は `config.json` の `manualFile`（リポジトリ内の相対パス）で変えられる。単発で出すときは `manual --out <ファイル>` を使う。
+- 導入・更新のたびに、配備先の `config.json` から運用マニュアルを英語版 `docs/branch-rule.md` と日本語版 `docs/branch-rule_ja.md` に生成する。冒頭に互いへの切り替えリンクが付く（設定が不正な場合はマニュアルの生成だけ skipped になる）。設定を変えたら `install` を再実行すると更新される。出力先は `config.json` の `manualFile`（リポジトリ内の相対パス）で変えられる。単発で出すときは `manual --out <ファイル>` を使う。
 - 版を固定したい場合は `github:nekono-dev/branch-manage-workflow#<タグまたはコミット>` とする。
 - 導入と更新は `npx` で行う。配備先の `.branch-manage-workflow/bmw.mjs` から `install` を実行しても、スクリプトは更新されない。
 
@@ -33,25 +33,24 @@ npx -y github:nekono-dev/branch-manage-workflow install
 {
   "default": "dev/*",
   "branches": {
-    "main":      { "role": "リリース", "protected": true },
-    "develop":   { "role": "統合ブランチ", "parent": "main", "protected": true },
+    "main":      { "protected": true },
+    "develop":   { "parent": "main", "protected": true },
     "dev/*":     { "parent": "develop" },
     "fix/*":     { "parent": "main" },
-    "release/*": { "role": "リリース版", "parent": "main", "pr": "none" }
+    "release/*": { "parent": "main", "pr": "none" }
   }
 }
 ```
 
-`branches` のキーは固定名（`main`）か、末尾が `/*` のパターン（`dev/*`）。各ブランチの設定は次の4つだけで、**既定値はどのブランチでも同じ**。
+`branches` のキーは固定名（`main`）か、末尾が `/*` のパターン（`dev/*`）。各ブランチの設定は次の3つだけで、**既定値はどのブランチでも同じ**。
 
 | キー | 意味 | 既定値 |
 |---|---|---|
-| `role` | 説明（マニュアル用） | なし |
 | `parent` | 切り出し元。`finish` の PR の宛先も兼ねる | なし（根のブランチは書かない） |
 | `protected` | 直接の commit・merge・cherry-pick・push を禁止する | `false` |
 | `pr` | `finish` で PR を作るか。`required`（必ず）/ `optional`（`--pr` を付けたときだけ）/ `none`（作らず push のみ） | `required` |
 
-ルートの他のキー: `default`（短縮名で `start` したときに使うパターン。`parent` を持つパターンであること）、`manualFile`（マニュアルの出力先。省略すると `docs/BRANCHES.md`）。
+ルートの他のキー: `default`（短縮名で `start` したときに使うパターン。`parent` を持つパターンであること）、`manualFile`（英語版マニュアルの出力先。省略すると `docs/branch-rule.md`。日本語版は拡張子の前に `_ja` を付けた同じ場所）。
 
 次の設定は読み込み時にエラーになる。
 
@@ -77,13 +76,15 @@ node --test test/*.test.mjs      # テスト（ツール本体のリポジトリ
 
 | 段階 | 作業ブランチ（`pr: required`） | 直接コミット型（`release/*` など） |
 |---|---|---|
-| `start` | 親から新しい枝を切り `.worktree/` に worktree を作る。枝が既にあれば開き直して再開する | 同じ（新規なら親から切る。既存なら再開） |
+| `start` | 親から新しい枝を切り `.worktree/` に worktree を作る。リモートに枝があれば取得して再開し、なければ親の最新から切る | 同じ | |
 | 作業 | worktree で commit | worktree で commit（子ブランチは不要） |
 | `finish` | push して親への PR を作る（既存 PR は再利用） | push のみ（`pr: optional` なら `--pr` で PR を作る） |
-| 片付け | `.worktree/` 配下の worktree だけ削除。ブランチは残る | 同じ |
+| 片付け | `.worktree/` 配下の worktree と、push 済みのローカルブランチを削除（リモートに残る） | 同じ |
 
-- `start <名前>`: 設定に該当する名前（`dev/foo`・`release/v0.2` など。保護されたブランチはエラー）はそのまま使う。該当しない短縮名（`foo`）は `default` のパターンの接頭辞を付ける（`dev/foo`）。出力の `created` / `resumed` で、新規か再開かが分かる。ブランチが既にメインの作業コピーなどで開かれている場合は、新しい worktree を作らずそのパスを返す。
+- `start <名前>`: 設定に該当する名前（`dev/foo`・`release/v0.2` など。保護されたブランチはエラー）はそのまま使う。該当しない短縮名（`foo`）は `default` のパターンの接頭辞を付ける（`dev/foo`）。出力の `created` / `resumed` で、新規か再開かが分かる。ブランチが既にメインの作業コピーなどで開かれている場合は、新しい worktree を作らずそのパスを返す（リモートが先行していれば、その位置まで早送りする。ローカルとも分岐している場合や、未コミットの変更が衝突する場合は変更せずエラー）。途中で別の環境に移るときは、`finish` ではなく作業場所の中で `git push -u origin <ブランチ>` を使う。
 - `finish`: `pr: required` のブランチで `--no-pr`、`pr: none` のブランチで `--pr` を付けるとエラー。保護されたブランチではエラー。worktree を片付けるのは `.worktree/` 配下のときだけ。
+- **正本はリモート**: `finish` はローカルブランチを消すので、再開は常に `origin` のブランチから行う。リモートに無ければ親の最新から作り直す。ローカルだけに残った枝は、親に無い独自コミットがあれば未 push の作業としてエラーで止まる（push するか `git branch -D` で消す）。`origin` に繋がらないときも、親から作り直さずエラーで止まる。`finish` するまでの間はローカルだけで完結し、リモートへは問い合わせない。
+- PR のマージ後にリモートのブランチが残ると、同名の `start` で古い枝を再開してしまう。GitHub の「Automatically delete head branches」を有効にすることを推奨する。
 - worktree のディレクトリ名はブランチ名の `/` を `-` にしたもの（`dev/foo` → `.worktree/dev-foo`）。
 - 元の作業コピーの Git 無視ファイル（`.env` 等）は worktree にコピーされる（`node_modules`・`.worktree` は除外）。
 - **破壊的変更**: `resume` と `--base` は廃止した。`start` が再開も兼ね、種類はブランチ名（`start fix/foo`）で指定する。
@@ -91,8 +92,8 @@ node --test test/*.test.mjs      # テスト（ツール本体のリポジトリ
 ## マニュアル生成
 
 ```sh
-node .branch-manage-workflow/bmw.mjs manual                    # 標準出力へ
-node .branch-manage-workflow/bmw.mjs manual --out docs/branches.md   # ファイルへ保存（エージェントを使わないメンバーへ配布）
+node .branch-manage-workflow/bmw.mjs manual                    # 標準出力へ（日本語・英語の両方。`--lang ja` / `--lang en` で片方だけ）
+node .branch-manage-workflow/bmw.mjs manual --out docs/branches.md   # ファイルへ保存（英語版が指定のファイル、日本語版が docs/branches_ja.md）（エージェントを使わないメンバーへ配布）
 ```
 
 設定から、ブランチの一覧（役割・保護・親・PR の要否）、ブランチ関係図（Mermaid の gitGraph。色を使わない黒の細線で、線がブランチ、丸がコミット、合流が PR によるマージ）、start/finish の手順を日本語で出力する。GitHub 上でそのまま図として描画される。
