@@ -22,6 +22,25 @@ function initConfig(mainBranchName) {
 
 const q = (name) => `"${name}"`; // gitGraph のブランチ名は / を含むため引用符で囲む
 
+// 合流した丸や分岐済みの丸からそのまま枝を分けると、縦の線が重なって読めないので、間にコミットを挟む
+function spread(lines, trunk) {
+  const out = [];
+  const used = new Set(); // 先頭の丸が、合流点か分岐点になっているブランチ
+  let cur = trunk;
+  for (const line of lines) {
+    const [op, name] = line.trim().split(" ");
+    if (op === "checkout") cur = name;
+    else if (op === "commit") used.delete(cur);
+    else if (op === "merge") used.add(cur);
+    else if (op === "branch") {
+      if (used.has(cur)) out.push("  commit");
+      used.add(cur);
+    }
+    out.push(line);
+  }
+  return out;
+}
+
 // ブランチの親子関係を、各ブランチに作業ブランチの例を載せた gitGraph にする。
 // 親を持たない固定名（main など）が軸。最初の軸を主線とし、他の軸は主線から分岐させる。
 // 固定名は親から分岐し、finish で PR を作るもの（pr が none 以外）は親へ PR で合流する。
@@ -61,7 +80,7 @@ export function gitGraph(cfg) {
     if (e.parent && e.pr !== "none") merge(e, e.key);
   };
   for (const r of roots) walk(cfg.branches[r]); // 他の軸も主線へは戻さない（親がないため）
-  return [...lines, ...later].join("\n");
+  return spread([...lines, ...later], q(roots[0])).join("\n");
 }
 
 export const LANGS = ["ja", "en"];

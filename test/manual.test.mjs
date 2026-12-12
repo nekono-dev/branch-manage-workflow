@@ -121,3 +121,13 @@ test("gitflow: develop から main への合流は描かず、release は main �
   assert.doesNotMatch(g, /merge "develop"/);
   assert.match(g, /checkout "main"\n  merge "release\/example" tag: "PR"\n  checkout "develop"\n  merge "release\/example"/);
 });
+
+test("合流点や分岐点からは、コミットを挟んでから枝を分ける（線が重ならないように）", () => {
+  for (const [name, raw] of Object.entries(TEMPLATES)) {
+    const g = gitGraph(parseConfig(raw));
+    assert.doesNotMatch(g, /merge [^\n]+\n(  checkout [^\n]+\n)?  branch /, name);
+  }
+  const g = gitGraph(parseConfig(TEMPLATES.gitflow));
+  assert.match(g, /checkout "develop"\n  commit\n  branch "release\/example"/);
+  assert.match(g, /checkout "main"\n  commit\n  branch "hotfix\/example"/);
+});
