@@ -57,7 +57,6 @@ const allow = [
   ["git status", "main"],
   ["git log", "main"],
   ["git fetch origin main", "main"],
-  ["git pull", "main"],
   ["git commit -m x", "dev/x"],
   ["git push origin developer", "dev/x"],
   ["git merge main", "dev/x"],
@@ -112,6 +111,15 @@ test("保護ブランチは親を取り込める", () => {
   assert.equal(judge("git push origin HEAD:develop", "develop", CFG, { synced: true }), null);
   assert.equal(judge("git push origin develop 2>&1", "develop", CFG, { synced: true }), null); // リダイレクトは引数ではない
   assert.equal(judge("git merge origin/main 2>&1", "develop", CFG), null);
+});
+test("保護ブランチは自身のリモートへ fast-forward で追従できる", () => {
+  for (const [c, b] of [["git pull --ff-only", "develop"], ["git pull --ff-only origin develop", "develop"], ["git pull --ff-only origin", "main"], ["git merge --ff-only origin/develop", "develop"], ["git merge --ff-only refs/remotes/origin/main", "main"], ["git -C . pull --ff-only", "develop"]])
+    assert.equal(judge(c, b, CFG), null, c);
+});
+test("追従の例外は広がらない（--ff-only 無し・他ブランチ・rebase 等は拒否）", () => {
+  for (const [c, b] of [["git merge --ff-only origin/other", "develop"], ["git merge origin/develop", "develop"], ["git merge --ff-only dev/x", "develop"], ["git pull", "develop"], ["git pull origin develop", "develop"], ["git pull --rebase", "develop"], ["git pull --ff-only --rebase", "develop"], ["git pull --ff-only --no-ff", "develop"], ["git pull --ff-only --no-rebase", "develop"], ["git pull --ff-only origin other", "develop"], ["git pull --ff-only upstream develop", "develop"], ["git pull --ff-only origin develop extra", "develop"]])
+    assert.ok(judge(c, b, CFG), c);
+  assert.equal(judge("git pull", "dev/x", CFG), null); // 作業ブランチは対象外
 });
 test("取り込みの例外は他の操作に広がらない", () => {
   for (const [c, b, ctx] of [

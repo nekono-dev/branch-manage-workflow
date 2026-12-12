@@ -84,9 +84,8 @@ function checkCreation(created, branch, cfg) {
 //  - 取り込み中（ctx.merging）の git commit
 //  - 取り込みだけを含む状態（ctx.synced）での、その起点自身への通常の push
 const VALUE_FLAGS = new Set(["-m", "-F", "-s", "-X", "--message", "--file", "--strategy", "--strategy-option"]);
-function isUpstreamSync(sub, args, branch, cfg, ctx) {
-  const upper = cfg.branches[branch]?.parent;
-  if (!upper) return false;
+// オプションと値を除いた位置引数を返す
+function positional(args) {
   const pos = [];
   for (let i = 0; i < args.length; i++) {
     if (VALUE_FLAGS.has(args[i])) {
@@ -96,6 +95,28 @@ function isUpstreamSync(sub, args, branch, cfg, ctx) {
       if ((q === "'" || q === '"') && !(args[i].length > 1 && args[i].endsWith(q))) while (i + 1 < args.length && !args[i].endsWith(q)) i++;
     } else if (!args[i].startsWith("-") && !/^\d*[<>]/.test(args[i])) pos.push(args[i]); // リダイレクト（2>&1 等）は引数ではない
   }
+  return pos;
+}
+
+// 例外: 保護されたブランチが自身のリモート（origin/<自分>）を fast-forward だけで取り込む操作は許可する。
+// 履歴を作らず、ローカルにだけコミットがあれば失敗するので、保護の目的を損なわない
+//  - git merge --ff-only origin/<自分>
+//  - git pull --ff-only [origin [<自分>]]（--no-ff / --rebase / --no-rebase は不可）
+function isFastForwardSelf(sub, args, branch) {
+  if (!args.includes("--ff-only")) return false;
+  const pos = positional(args);
+  if (sub === "merge") return pos.length === 1 && [`origin/${branch}`, `refs/remotes/origin/${branch}`].includes(pos[0]);
+  if (sub === "pull") {
+    if (args.some((a) => a === "--no-ff" || a === "--rebase" || a === "-r" || a === "--no-rebase" || a.startsWith("--rebase="))) return false;
+    return pos.length === 0 || (pos[0] === "origin" && pos.length <= 2 && (pos[1] === undefined || pos[1] === branch || pos[1] === `refs/heads/${branch}`));
+  }
+  return false;
+}
+
+function isUpstreamSync(sub, args, branch, cfg, ctx) {
+  const upper = cfg.branches[branch]?.parent;
+  if (!upper) return false;
+  const pos = positional(args);
   if (sub === "merge") {
     if (args.some((a) => a === "--continue" || a === "--abort")) return true;
     const ok = [upper, `origin/${upper}`, `refs/heads/${upper}`, `refs/remotes/origin/${upper}`];
@@ -125,7 +146,7 @@ export function judge(command, branch, cfg, ctx = {}) {
     if (t[0] === "gh" && t[1] === "pr" && t[2] === "merge") return "gh pr merge";
     if (t[0] !== "git") continue;
     const { sub, args } = gitSub(t);
-    if (onProtected && isUpstreamSync(sub, args, branch, cfg, ctx)) continue;
+    if (onProtected && (isFastForwardSelf(sub, args, branch) || isUpstreamSync(sub, args, branch, cfg, ctx))) continue;
     if (sub === "push") {
       const noTarget = !args.some((a) => !a.startsWith("-") && a !== "origin"); // git push / git push origin など宛先なし
       const prot = pushTargets(args, cfg, (e) => e.protected);
@@ -133,7 +154,7 @@ export function judge(command, branch, cfg, ctx = {}) {
       // 直接コミット型（release/* 等）への強制 push は履歴を書き換えるので拒否する
       if (isForce(args) && (pushTargets(args, cfg, isDirectType).length || (noTarget && here && isDirectType(here)))) return `force push to direct branch`;
     }
-    if (onProtected && ["merge", "commit", "cherry-pick", "push"].includes(sub)) return `git ${sub} on protected branch ${branch}`;
+    if (onProtected && ["merge", "commit", "cherry-pick", "push", "pull"].includes(sub)) return `git ${sub} on protected branch ${branch}`;
     const created = createdBranch(sub, args);
     const bad = created && checkCreation(created, branch, cfg);
     if (bad) return bad;
@@ -142,4 +163,4 @@ export function judge(command, branch, cfg, ctx = {}) {
 }
 
 export const denyMessage = (what, tool) =>
-  `blocked: ${what}. Use \`node ${tool} start <name>\` (a short name uses the default series; a full name such as release/v1 picks the series; it creates the correctly named branch and a worktree), commit there, then \`node ${tool} finish\` (opens a PR when the branch requires one). Do not change protected branches directly.`;
+  `blocked: ${what}. Use \`node ${tool} start <name>\` (a short name uses the default series; a full name such as release/v1 picks the series; it creates the correctly named branch and a worktree), commit there, then \`node ${tool} finish\` (opens a PR when the branch requires one). Do not change protected branches directly. To only catch up with the remote, use \`git pull --ff-only\`.`;

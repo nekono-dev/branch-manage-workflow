@@ -66,6 +66,15 @@ gitGraph
 - Work branches may be merged into each other freely. For example, a `fix/` branch may be merged into a `dev/` branch.
 - These rules are enforced by the agent hook. Operations that violate them are rejected before they run.
 
+## Catching up with the remote
+
+On a protected branch, you can pull in the remote's new commits with the following (no history is created, and it simply fails if there are local-only commits).
+
+- `git pull --ff-only` (optionally with `origin <branch>`)
+- `git merge --ff-only origin/<branch>`
+
+`git pull` without `--ff-only`, `--rebase` and `--no-ff` are rejected on a protected branch.
+
 ## Troubleshooting
 
 | Message | Meaning and fix |
