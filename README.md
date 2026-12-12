@@ -29,11 +29,14 @@ branch-manage-workflow は、この決まりを仕組みとして強制するツ
 npx -y github:nekono-dev/branch-manage-workflow install
 ```
 
+npm を使うリポジトリでは、`--setup npm` を付けると、作業フォルダを作るたびに依存パッケージが導入される。
+
 次のオプションを指定できる。
 
 | オプション | 内容 |
 |---|---|
 | `--template <雛形>` | ブランチ構成の雛形。`gitflow`（標準）、`oneflow`、`cgflow` から選ぶ |
+| `--setup <プリセット>` | 作業フォルダの作成後に実行する依存の導入コマンドを `config.json` に書き込む。`npm` または `pnpm`（beta）。省略時は書き込まない（[設定](docs/config.md)の 3.1 節） |
 | `--no-allow-finish` | Claude Code の許可ルール（2.4 節）を追加しない |
 
 ### 2.3 配置されたファイルのコミット

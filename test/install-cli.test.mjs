@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { SETUP_PRESETS } from "../src/config.mjs";
 
 const BMW = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/bmw.mjs");
 const install = (repo, ...a) => execFileSync("node", [BMW, "install", repo, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -138,4 +139,26 @@ test("--no-allow-finish は許可ルールを追加せず、不明な引数は�
   assert.ok(!existsSync(path.join(repo, ".branch-manage-workflow")));
   assert.match(install(repo, "--no-allow-finish"), /permissions: skipped/);
   assert.equal(JSON.parse(readFileSync(path.join(repo, ".claude/settings.json"), "utf8")).permissions, undefined);
+});
+
+test("install --setup: 指定時だけ setup を書き、既存の config.json には無い場合だけ追記する", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const file = path.join(repo, ".branch-manage-workflow/config.json");
+  const read = () => JSON.parse(readFileSync(file, "utf8"));
+  install(repo);
+  assert.ok(!("setup" in read()), "既定では書き込まない");
+
+  const hand = '{\n  "branches": { "main": {} }\n}\n';
+  writeFileSync(file, hand);
+  assert.match(install(repo, "--setup", "npm"), /config\.json: added setup \(npm\)/);
+  assert.equal(readFileSync(file, "utf8"), `{\n  "branches": { "main": {} },\n  "setup": ${JSON.stringify(SETUP_PRESETS.npm)}\n}\n`);
+  assert.match(install(repo, "--setup", "pnpm"), /setup already exists/);
+  assert.deepEqual(read().setup, SETUP_PRESETS.npm);
+
+  const fresh = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", fresh]);
+  install(fresh, "--setup", "pnpm");
+  assert.deepEqual(JSON.parse(readFileSync(path.join(fresh, ".branch-manage-workflow/config.json"), "utf8")).setup, ["pnpm --dir . install --frozen-lockfile"]);
+  assert.throws(() => install(fresh, "--setup", "yarn"), /--setup must be one of npm, pnpm/);
 });

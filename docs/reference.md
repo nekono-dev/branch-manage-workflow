@@ -5,14 +5,14 @@
 ## 1. install（導入と更新）
 
 ```sh
-npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジトリ] [--template <雛形>] [--no-allow-finish]
+npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジトリ] [--template <雛形>] [--setup <プリセット>] [--no-allow-finish]
 ```
 
-導入先を省略した場合は、現在のリポジトリに導入する。`--template` は、`config.json` を新しく作成するときの雛形を指定する（[設定](config.md)。省略時は `gitflow`）。既に `config.json` がある場合は無視する。`--no-allow-finish` を指定すると、下表の許可ルールを追加しない（追加済みのルールは削除しない）。配置するものは次のとおりである。
+導入先を省略した場合は、現在のリポジトリに導入する。`--template` は、`config.json` を新しく作成するときの雛形を指定する（[設定](config.md)。省略時は `gitflow`）。既に `config.json` がある場合は無視する。`--setup` は、依存の導入コマンドのプリセット（`npm`、`pnpm`（beta））を `config.json` の `setup` に書き込む。既に `config.json` がある場合も、`setup` がなければ追記し、あれば変更しない（[設定](config.md)の 3.1 節）。`--no-allow-finish` を指定すると、下表の許可ルールを追加しない（追加済みのルールは削除しない）。配置するものは次のとおりである。
 
 | 配置先 | 内容 |
 |---|---|
-| `.branch-manage-workflow/` | ツール本体と `config.json`（`config.json` は上書きしない） |
+| `.branch-manage-workflow/` | ツール本体と `config.json`（`config.json` は上書きしない（`--setup` による追記を除く）） |
 | `.claude/settings.json`、`.codex/hooks.json` | コマンドの実行前に割り込むフック。既存の設定は保持して追加する |
 | `.claude/settings.json` の `permissions.allow` | `finish` を確認なしで実行する許可ルール。既存のルールは保持して追加する |
 | `.claude/skills/bmw-workflow/`、`.agents/skills/bmw-workflow/` | エージェント向けの手順書 |
@@ -31,7 +31,9 @@ node .branch-manage-workflow/bmw.mjs start <名前またはブランチ名>
 
 設定に該当する名前（`feature/foo`、`release/v0.2`）はそのまま使う。該当しない短い名前（`foo`）には、`default` のパターンの接頭辞を付けて `feature/foo` とする。直接変更を禁止した固定名のブランチは、GitHub 側にある間は指定できない。直接変更を禁止したパターン（cgflow の `develop/*`）は指定でき、新規作成した場合はすぐに push する。パターンを `parent` にしたブランチは、名前の ID から親を決める（[設定](config.md)の 1.3 節）。
 
-GitHub 側に同名のブランチがある場合は取得して再開し、ない場合は切り出し元の最新から作成する。結果は `created`（新規）または `resumed`（再開）と表示し、最終行に作業フォルダのパスを出力する。フォルダ名は、ブランチ名の `/` を `-` に置き換えたものである（`feature/foo` は `.worktree/feature-foo`）。`.env` などの git の管理対象外のファイルは、作業フォルダへコピーする（`node_modules` と `.worktree` を除く）。
+GitHub 側に同名のブランチがある場合は取得して再開し、ない場合は切り出し元の最新から作成する。結果は `created`（新規）または `resumed`（再開）と表示し、最終行に作業フォルダのパスを出力する。フォルダ名は、ブランチ名の `/` を `-` に置き換えたものである（`feature/foo` は `.worktree/feature-foo`）。`.env` などの git の管理対象外のファイルは、作業フォルダへコピーする（`node_modules`、`.worktree`、Python の仮想環境を除く。仮想環境は `pyvenv.cfg` の有無で判定する）。コピーしたフォルダ内のシンボリックリンクは、書かれている指し先のまま作成する。
+
+作業フォルダを新しく作った場合は、コピーの後に `config.json` の `setup` を順に実行する（[設定](config.md)の 3.1 節）。
 
 固定名のブランチ（`develop` など）も、`parent` があれば、GitHub 側にない場合に切り出し元の最新から作成し、すぐに push する。直接変更を禁止した固定名（gitflow の `develop`）は push だけを行い、作業フォルダは作らず、パスも出力しない。どちらの場合も、切り出し元を GitHub から取得できなければ作成しない。
 

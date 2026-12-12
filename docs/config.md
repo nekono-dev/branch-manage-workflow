@@ -112,12 +112,36 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 
 ## 3. 全体の項目
 
-`branches` の外には、次の2つを指定できる。
+`branches` の外には、次の3つを指定できる。
 
 | 項目 | 意味 |
 |---|---|
 | `default` | `start login-typo` のように短い名前を指定した場合に使うパターン。`parent` を持つパターンを指定する |
 | `manualFile` | 運用マニュアル（英語版）の出力先。省略時は `docs/branch-rule.md`。日本語版は同じ場所に、ファイル名へ `_ja` を付けて作成する |
+| `setup` | 作業フォルダの作成後に実行するコマンドのリスト。省略時は何も実行しない |
+
+### 3.1 依存の導入（setup）
+
+作業フォルダには `node_modules` などがコピーされない。`setup` にコマンドを書くと、`start` が作業フォルダを新しく作るたびに、その場所で順に実行する。`finish` で削除した作業フォルダを作り直した場合も実行する。開いたままの作業フォルダを `start` した場合は実行しない。
+
+```json
+"setup": ["npm ci", "cd api && npm ci"]
+```
+
+`install` の `--setup` で、次のプリセットを書き込める。指定しない場合、`setup` は書き込まない。
+
+| `--setup` の値 | 書き込まれる `setup` |
+|---|---|
+| `npm` | `["node -e \"require('fs').accessSync('package.json')\" && npm ci"]` |
+| `pnpm`（beta） | `["pnpm --dir . install --frozen-lockfile"]` |
+
+> **beta**: `pnpm` のプリセットは試験的な提供である。
+
+npm と pnpm は、実行した場所に `package.json` がないと親フォルダへさかのぼり、元の作業コピーの `node_modules` を書き換える。プリセットはこれを防ぐ指定（npm は `package.json` の存在確認、pnpm は `--dir .`）を含む。手で書く場合、`package.json` がないブランチがありえるなら同様に指定する。
+
+各コマンドは作業フォルダを起点に、それぞれ別のシェルで実行する。出力は失敗した場合だけ末尾を表示する。失敗すると残りのコマンドは実行せず、作業フォルダは残して、実行し直すコマンドを表示する。
+
+`setup` は元の作業コピーの `config.json` を読む。コマンドは利用者の権限で実行され、パッケージの導入時スクリプトも動くため、内容を確認してから使う。
 
 ## 4. 構成の変更例
 
@@ -136,4 +160,5 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 - パターンどうしが重なる（`a/*` と `a/b/*`）。固定の名前がパターンに該当する（`feature/*` と `feature/x`）。
 - `target` がリストでない、空である、重複がある。`branches` にない名前やパターン、自分自身を含む。`pr: none` のブランチに指定している。
 - 直接コミット型のブランチ（`protected` でなく、`pr` が `required` でないもの。`pr: none` の `release/*`）を、別の直接コミット型から切る。PR を必須とする作業ブランチは、どのブランチからでも切れる。
+- `setup` がコマンドのリストでない。
 - 旧形式の項目（`bases`、`defaultBase`、最上位の `prefix`）が残っている。
