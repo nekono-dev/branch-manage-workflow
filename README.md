@@ -14,6 +14,7 @@ npx -y github:nekono-dev/branch-manage-workflow install
 ```
 
 - 導入先を別の場所にする場合は末尾にパスを付ける（`... install <導入先リポジトリ>`）。
+- 導入のたびに `.gitignore` へ作業場所 `.worktree/` を追記する（既に書いてあれば何もしない）。
 - 更新も同じコマンド。スクリプトとフックを最新にし、`config.json` は上書きしない。
 - 導入・更新のたびに、配備先の `config.json` から運用マニュアルを英語版 `docs/branch-rule.md` と日本語版 `docs/branch-rule_ja.md` に生成する。冒頭に互いへの切り替えリンクが付く（設定が不正な場合はマニュアルの生成だけ skipped になる）。設定を変えたら `install` を再実行すると更新される。出力先は `config.json` の `manualFile`（リポジトリ内の相対パス）で変えられる。単発で出すときは `manual --out <ファイル>` を使う。
 - 版を固定したい場合は `github:nekono-dev/branch-manage-workflow#<タグまたはコミット>` とする。
