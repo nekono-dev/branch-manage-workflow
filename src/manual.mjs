@@ -188,7 +188,7 @@ ${mergeSection}
 | \`local <ブランチ> diverged from origin/<ブランチ>\` | ローカルとリモートの両方に、相手にないコミットがあります。作業場所の中で \`git pull --rebase\`（または \`git merge origin/<ブランチ>\`）をして、手作業で解消します |
 | \`cannot fast-forward\` | 未コミットの変更が、リモートの内容に合わせる操作と衝突しています。変更をコミットするか退避してから、\`start\` し直します |
 | \`uncommitted changes\` | \`finish\` の前に、未コミットの変更をコミットするか退避します |
-| マージ済みのはずの古い枝が、\`start\` で再開された | PR のマージ後にリモートのブランチが残っています。GitHub の設定「Automatically delete head branches」を有効にすると防げます |
+| マージ済みのはずの古い枝が、\`start\` で再開された | PR のマージ後にリモートのブランチが残っています。新しい作業には、別のブランチ名を使います |
 
 ## 用語
 
@@ -293,7 +293,7 @@ ${mergeSection}
 | \`local <branch> diverged from origin/<branch>\` | Both the local and the remote have commits the other lacks. Inside the workspace, run \`git pull --rebase\` (or \`git merge origin/<branch>\`) and resolve by hand |
 | \`cannot fast-forward\` | Uncommitted changes conflict with bringing the branch up to the remote. Commit or stash them, then run \`start\` again |
 | \`uncommitted changes\` | Commit or stash your uncommitted changes before \`finish\` |
-| A branch that should be merged was resumed by \`start\` | The remote branch was left behind after the PR was merged. Enable "Automatically delete head branches" in the GitHub settings to prevent this |
+| A branch that should be merged was resumed by \`start\` | The remote branch was left behind after the PR was merged. Use a different branch name for new work |
 
 ## Glossary
 

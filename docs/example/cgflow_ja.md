@@ -103,7 +103,7 @@ gitGraph
 | `local <ブランチ> diverged from origin/<ブランチ>` | ローカルとリモートの両方に、相手にないコミットがあります。作業場所の中で `git pull --rebase`（または `git merge origin/<ブランチ>`）をして、手作業で解消します |
 | `cannot fast-forward` | 未コミットの変更が、リモートの内容に合わせる操作と衝突しています。変更をコミットするか退避してから、`start` し直します |
 | `uncommitted changes` | `finish` の前に、未コミットの変更をコミットするか退避します |
-| マージ済みのはずの古い枝が、`start` で再開された | PR のマージ後にリモートのブランチが残っています。GitHub の設定「Automatically delete head branches」を有効にすると防げます |
+| マージ済みのはずの古い枝が、`start` で再開された | PR のマージ後にリモートのブランチが残っています。新しい作業には、別のブランチ名を使います |
 
 ## 用語
 

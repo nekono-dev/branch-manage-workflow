@@ -127,7 +127,8 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 
 次の設定は、読み込み時にエラーになる。
 
-- パターンに `parent` がない。`parent` が `branches` にない名前を指している。`parent` が循環している。\n- 固定名のブランチがパターンを `parent` にしている。`parent` のリストに固定名が含まれる。パターンを `parent` にしたブランチに `target` を指定している。
+- パターンに `parent` がない。`parent` が `branches` にない名前を指している。`parent` が循環している。
+- 固定名のブランチがパターンを `parent` にしている。`parent` のリストに固定名が含まれる。パターンを `parent` にしたブランチに `target` を指定している。
 - パターンどうしが重なる（`a/*` と `a/b/*`）。固定の名前がパターンに該当する（`feature/*` と `feature/x`）。
 - `target` がリストでない、空である、重複がある。`branches` にない名前やパターン、自分自身を含む。`pr: none` のブランチに指定している。
 - 直接コミット型のブランチ（`protected` でなく、`pr` が `required` でないもの。`pr: none` の `release/*`）を、別の直接コミット型から切る。PR を必須とする作業ブランチは、どのブランチからでも切れる。

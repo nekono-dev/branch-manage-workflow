@@ -5,7 +5,7 @@
   "type": "module",
   "bin": { "bmw": "src/bmw.mjs" },
   "files": ["src"],
-  "scripts": { "test": "node --test test/*.test.mjs", "test:e2e": "node e2e/agents.mjs" },
+  "scripts": { "docs:examples": "node scripts/examples.mjs", "pretest": "npm run docs:examples", "test": "node --test test/*.test.mjs", "test:e2e": "node e2e/agents.mjs" },
   "engines": { "node": ">=18" },
   "license": "Unlicense"
 }

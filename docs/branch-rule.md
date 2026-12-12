@@ -69,7 +69,7 @@ On a protected branch, you can pull in the remote's new commits with the followi
 | `local <branch> diverged from origin/<branch>` | Both the local and the remote have commits the other lacks. Inside the workspace, run `git pull --rebase` (or `git merge origin/<branch>`) and resolve by hand |
 | `cannot fast-forward` | Uncommitted changes conflict with bringing the branch up to the remote. Commit or stash them, then run `start` again |
 | `uncommitted changes` | Commit or stash your uncommitted changes before `finish` |
-| A branch that should be merged was resumed by `start` | The remote branch was left behind after the PR was merged. Enable "Automatically delete head branches" in the GitHub settings to prevent this |
+| A branch that should be merged was resumed by `start` | The remote branch was left behind after the PR was merged. Use a different branch name for new work |
 
 ## Glossary
 
