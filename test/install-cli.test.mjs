@@ -85,3 +85,28 @@ test("install は .gitignore に .worktree/ を追記し、再実行や既存の
   install(repo);
   assert.equal(readFileSync(gi, "utf8"), "/.worktree\n");
 });
+
+test("install は Claude Code と Codex それぞれの SKILL を配備し、更新で上書きする", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  install(repo);
+  const srcDir = path.join(path.dirname(BMW), "skills");
+  const pairs = [
+    [".claude/skills/bmw-workflow/SKILL.md", "claude/SKILL.md"],
+    [".agents/skills/bmw-workflow/SKILL.md", "codex/SKILL.md"],
+  ];
+  for (const [dest, src] of pairs) {
+    const file = path.join(repo, dest);
+    assert.equal(readFileSync(file, "utf8"), readFileSync(path.join(srcDir, src), "utf8"));
+    // 名前と説明の見出し（frontmatter）が無いと、クライアントに SKILL として認識されない
+    assert.match(readFileSync(file, "utf8"), /^---\nname: bmw-workflow\ndescription: .+\n---\n/);
+    writeFileSync(file, "old");
+  }
+  install(repo);
+  for (const [dest] of pairs) assert.notEqual(readFileSync(path.join(repo, dest), "utf8"), "old");
+
+  // 配備先の bmw.mjs からの install は、配布元が無いので SKILL に触れない
+  writeFileSync(path.join(repo, pairs[0][0]), "kept");
+  execFileSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "install", repo], { stdio: "pipe" });
+  assert.equal(readFileSync(path.join(repo, pairs[0][0]), "utf8"), "kept");
+});
