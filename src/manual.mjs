@@ -176,7 +176,7 @@ ${graph}
 
 - 保護されたブランチ（上の表で「不可」）には、直接コミット・マージ・push をしません。
 - 名前の決まったパターン（たとえば \`feature/*\`）のブランチは、決まった親からだけ切れます。直接コミットする枝（PR を作らないもの）を、別の直接コミットする枝から切ることはできません。
-- 作業ブランチ同士の結合は自由です。たとえば \`hotfix/\` のブランチを \`feature/\` のブランチにマージして構いません。
+- 作業ブランチ同士の結合は自由です。
 - これらはエージェントのフックで強制されます。違反する操作は、実行前に拒否されます。
 ${mergeSection}
 ## 困ったとき
@@ -281,7 +281,7 @@ ${graph}
 
 - Never commit, merge, or push directly to a protected branch (those marked "Not allowed" above).
 - A branch with a fixed name pattern (e.g. \`feature/*\`) can only be cut from its designated parent. A direct-commit branch (one that creates no PR) cannot be cut from another direct-commit branch.
-- Work branches may be merged into each other freely. For example, a \`hotfix/\` branch may be merged into a \`feature/\` branch.
+- Work branches may be merged into each other freely.
 - These rules are enforced by the agent hook. Operations that violate them are rejected before they run.
 ${mergeSection}
 ## Troubleshooting

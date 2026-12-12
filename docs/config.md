@@ -79,6 +79,12 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 
 マージ方法は本ツールの管理外であり、GitHub でマージする人が選ぶ。
 
+各雛形から生成される運用マニュアルの例は、次のとおりである。
+
+- [gitflow](example/gitflow_ja.md)
+- [oneflow](example/oneflow_ja.md)
+- [cgflow](example/cgflow_ja.md)
+
 ## 2. ブランチごとの項目
 
 指定できる項目は次の4つである。省略時の値は、どのブランチでも同じである。

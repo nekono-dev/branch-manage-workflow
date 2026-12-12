@@ -48,7 +48,7 @@ gitGraph
 
 - Never commit, merge, or push directly to a protected branch (those marked "Not allowed" above).
 - A branch with a fixed name pattern (e.g. `feature/*`) can only be cut from its designated parent. A direct-commit branch (one that creates no PR) cannot be cut from another direct-commit branch.
-- Work branches may be merged into each other freely. For example, a `hotfix/` branch may be merged into a `feature/` branch.
+- Work branches may be merged into each other freely.
 - These rules are enforced by the agent hook. Operations that violate them are rejected before they run.
 
 ## Catching up with the remote
