@@ -70,3 +70,18 @@ test("manual: --lang 省略で日本語・英語の両方を出力し、--out �
   assert.ok(readFileSync(path.join(repo, "out/m.md"), "utf8").startsWith("**English** | [日本語](m_ja.md)"));
   assert.ok(readFileSync(path.join(repo, "out/m_ja.md"), "utf8").startsWith("**日本語** | [English](m.md)"));
 });
+
+test("install は .gitignore に .worktree/ を追記し、再実行や既存の記載では重複させない", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const gi = path.join(repo, ".gitignore");
+  writeFileSync(gi, "node_modules"); // 末尾改行なしの既存ファイル
+  assert.match(install(repo), /\.gitignore: added/);
+  assert.equal(readFileSync(gi, "utf8"), "node_modules\n.worktree/\n");
+  assert.match(install(repo), /\.gitignore: kept/);
+  assert.equal(readFileSync(gi, "utf8"), "node_modules\n.worktree/\n");
+  // 別の書き方（先頭スラッシュ）で既に除外していれば追記しない
+  writeFileSync(gi, "/.worktree\n");
+  install(repo);
+  assert.equal(readFileSync(gi, "utf8"), "/.worktree\n");
+});

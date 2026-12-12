@@ -243,6 +243,15 @@ function install(target) {
   } catch (e) {
     console.log(`${files.en}, ${files.ja}: skipped (${e.message})`);
   }
+  // 作業用 worktree の置き場（.worktree/）を git の管理対象外にする。既に書いてあれば何もしない
+  const giFile = path.join(root, ".gitignore");
+  const giText = existsSync(giFile) ? readFileSync(giFile, "utf8") : "";
+  if (giText.split(/\r?\n/).some((l) => [".worktree", ".worktree/", "/.worktree", "/.worktree/"].includes(l.trim()))) {
+    console.log(".gitignore: kept (.worktree/ already ignored)");
+  } else {
+    writeFileSync(giFile, `${giText}${giText && !giText.endsWith("\n") ? "\n" : ""}.worktree/\n`);
+    console.log(".gitignore: added .worktree/");
+  }
   // worktree でも、どのクライアントでも同じ形で解決できるよう git からルートを引く
   // node が無い環境ではフックが静かに無効化されないよう、終了コード 2（ブロック）で理由を出して止める
   const command = `command -v node >/dev/null 2>&1 || { echo "node not found: bmw hook disabled" >&2; exit 2; }; node "$(git rev-parse --show-toplevel)/${DIR}/bmw.mjs" hook`;
