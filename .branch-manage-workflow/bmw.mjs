@@ -210,6 +210,12 @@ function hook() {
   }));
 }
 
+// エージェント向け SKILL。クライアントごとにシェルの作業フォルダの扱いが違うため文面を分け、それぞれが読む場所へ置く
+const SKILLS = [
+  { src: "skills/claude/SKILL.md", dest: ".claude/skills/bmw-workflow/SKILL.md" },
+  { src: "skills/codex/SKILL.md", dest: ".agents/skills/bmw-workflow/SKILL.md" },
+];
+
 // 導入先リポジトリへスクリプトを配備し、Claude Code / Codex の設定にフックを追加する（既存設定は保持）
 // 使い方: bmw install [導入先リポジトリ]（省略時は現在のリポジトリ）
 function install(target) {
@@ -219,8 +225,15 @@ function install(target) {
   mkdirSync(dest, { recursive: true });
   if (realpathSync(srcDir) !== realpathSync(dest)) {
     for (const f of SCRIPTS) cpSync(path.join(srcDir, f), path.join(dest, f));
+    // SKILL はスクリプトと同じく配布物なので、更新のたびに上書きする
+    for (const s of SKILLS) {
+      const out = path.join(root, s.dest);
+      mkdirSync(path.dirname(out), { recursive: true });
+      cpSync(path.join(srcDir, s.src), out);
+      console.log(`${s.dest}: deployed`);
+    }
   } else {
-    console.error("note: running from the deployed copy; scripts were not updated. To update, run: npx -y github:nekono-dev/branch-manage-workflow install");
+    console.error("note: running from the deployed copy; scripts and skills were not updated. To update, run: npx -y github:nekono-dev/branch-manage-workflow install");
   }
   console.log(`${DIR}/: ${SCRIPTS.join(", ")} deployed`);
   const cfgFile = path.join(dest, "config.json");
@@ -243,6 +256,15 @@ function install(target) {
   } catch (e) {
     console.log(`${files.en}, ${files.ja}: skipped (${e.message})`);
   }
+  // 作業用 worktree の置き場（.worktree/）を git の管理対象外にする。既に書いてあれば何もしない
+  const giFile = path.join(root, ".gitignore");
+  const giText = existsSync(giFile) ? readFileSync(giFile, "utf8") : "";
+  if (giText.split(/\r?\n/).some((l) => [".worktree", ".worktree/", "/.worktree", "/.worktree/"].includes(l.trim()))) {
+    console.log(".gitignore: kept (.worktree/ already ignored)");
+  } else {
+    writeFileSync(giFile, `${giText}${giText && !giText.endsWith("\n") ? "\n" : ""}.worktree/\n`);
+    console.log(".gitignore: added .worktree/");
+  }
   // worktree でも、どのクライアントでも同じ形で解決できるよう git からルートを引く
   // node が無い環境ではフックが静かに無効化されないよう、終了コード 2（ブロック）で理由を出して止める
   const command = `command -v node >/dev/null 2>&1 || { echo "node not found: bmw hook disabled" >&2; exit 2; }; node "$(git rev-parse --show-toplevel)/${DIR}/bmw.mjs" hook`;
@@ -258,7 +280,7 @@ function install(target) {
   } catch {
     console.error("warning: gh (GitHub CLI) not found; `finish` needs it to create PRs");
   }
-  console.error(`note: commit ${DIR}/ and the hook settings so worktrees contain them. Codex requires trusting the hook manually.`);
+  console.error(`note: commit ${DIR}/, the hook settings and the skills so worktrees contain them. Codex requires trusting the hook manually.`);
 }
 
 // 運用マニュアルを出力する。--lang ja|en で1言語だけ、省略すると日本語・英語の両方。

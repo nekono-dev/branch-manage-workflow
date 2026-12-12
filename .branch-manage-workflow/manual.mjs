@@ -77,6 +77,16 @@ const TEXT = {
 
 この操作だけは、フックが許可します（親の取り込みだけを含む場合に限ります）。
 `,
+    syncSection: `
+## リモートへの追従
+
+保護されたブランチ上で、自身のリモートの先行分を取り込むだけなら、次のコマンドを使えます（履歴を作らず、ローカルにだけコミットがあれば失敗します）。
+
+- \`git pull --ff-only\`（\`origin <ブランチ>\` を付けてもよい）
+- \`git merge --ff-only origin/<ブランチ>\`
+
+\`--ff-only\` の無い \`git pull\`、\`--rebase\`、\`--no-ff\` は、保護ブランチ上では拒否されます。
+`,
     body: ({ startLine, wtDir, rows, graph, mergeSection }) => `# ブランチ運用
 
 このリポジトリでは、ブランチの種類ごとに「どこから切るか」「直接変更してよいか」「PR を作るか」を決めています。
@@ -156,6 +166,16 @@ To merge the parent into such a branch, do not create a work branch. On that bra
 3. \`git push\`
 
 The hook allows only this operation (and only when the change consists of nothing but merging the parent).
+`,
+    syncSection: `
+## Catching up with the remote
+
+On a protected branch, you can pull in the remote's new commits with the following (no history is created, and it simply fails if there are local-only commits).
+
+- \`git pull --ff-only\` (optionally with \`origin <branch>\`)
+- \`git merge --ff-only origin/<branch>\`
+
+\`git pull\` without \`--ff-only\`, \`--rebase\` and \`--no-ff\` are rejected on a protected branch.
 `,
     body: ({ startLine, wtDir, rows, graph, mergeSection }) => `# Branch rules
 
@@ -239,7 +259,7 @@ export function manual(cfg, lang = "ja", otherHref = null) {
     wtDir,
     rows,
     graph: gitGraph(cfg),
-    mergeSection: merged.length ? t.mergeSection(merged) : "",
+    mergeSection: (merged.length ? t.mergeSection(merged) : "") + (entries.some((e) => e.protected) ? t.syncSection : ""),
   });
   return otherHref ? `${t.switcher(otherHref)}\n\n${text}` : text;
 }
