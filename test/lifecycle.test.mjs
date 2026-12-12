@@ -248,3 +248,66 @@ test("cgflow: 親の ID は数字以外や \"/\" を含む文字列でもよい"
   const r = bmw("start", "feature/blog/admin/api");
   assert.match(r.stderr, /created: feature\/blog\/admin\/api \(from develop\/blog\/admin\)/);
 });
+
+// 固定名のブランチ: develop は保護なし、stable は保護あり、orphan は親なし
+const FIXED = {
+  default: "feature/*",
+  branches: { main: { protected: true }, develop: { parent: "main" }, stable: { parent: "main", protected: true }, orphan: {}, "feature/*": { parent: "develop" } },
+};
+const head = (cwd, ref) => git(cwd, "rev-parse", ref);
+
+test("start: リモートに無い固定名は親の最新から作り、すぐに push する", () => {
+  const { origin, bmw } = setup(FIXED);
+  pushFromElsewhere(origin, "main", "newer.txt"); // 手元より先行した親
+  const r = bmw("start", "develop");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /created: develop \(from main\)/);
+  assert.ok(existsSync(path.join(r.stdout.trim(), "newer.txt")));
+  assert.equal(head(origin, "develop"), head(origin, "main"));
+});
+
+test("start: 保護された固定名がリモートに無ければ、作業場所を作らず親から push する。あれば拒否", () => {
+  const { repo, origin, bmw } = setup(FIXED);
+  pushFromElsewhere(origin, "main", "newer.txt");
+  git(repo, "checkout", "-q", "-b", "stable"); // 元の作業コピーで開いていても作り直せる
+  const r = bmw("start", "stable");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /created: stable \(from main; pushed, protected: no worktree\)/);
+  assert.equal(r.stdout, "");
+  assert.equal(head(origin, "stable"), head(origin, "main"));
+  assert.ok(!existsSync(path.join(repo, ".worktree/stable")));
+
+  const again = bmw("start", "stable");
+  assert.notEqual(again.status, 0);
+  assert.match(again.stderr, /stable is protected/);
+});
+
+test("start: 固定名のローカルに親に無いコミットがあれば、作らず消さずにエラー", () => {
+  const { repo, origin, bmw } = setup(FIXED);
+  for (const b of ["develop", "stable"]) {
+    git(repo, "checkout", "-q", "-b", b, "main");
+    execFileSync("git", ["commit", "-q", "--allow-empty", "-m", b], { cwd: repo, env: GIT_ENV });
+    git(repo, "checkout", "-q", "main");
+    const before = head(repo, b);
+    const r = bmw("start", b);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /has 1 commit\(s\) not in main/);
+    assert.equal(head(repo, b), before);
+    assert.equal(git(origin, "branch", "--list", b), "");
+  }
+});
+
+test("start: 固定名の親がリモートに無ければ、手元の古い親からは作らない", () => {
+  const { origin, bmw } = setup({ branches: { main: { protected: true }, base: { parent: "main" }, develop: { parent: "base" }, stable: { parent: "base", protected: true } } });
+  for (const b of ["develop", "stable"]) {
+    const r = bmw("start", b);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /failed to fetch origin\/base/);
+    assert.equal(git(origin, "branch", "--list", b), "");
+  }
+});
+
+test("start: 親の設定が無い固定名は作れない", () => {
+  const { bmw } = setup(FIXED);
+  assert.match(bmw("start", "orphan").stderr, /no parent in config\.json/);
+});
