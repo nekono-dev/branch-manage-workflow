@@ -166,17 +166,46 @@ test("start: 開いている作業場所で、ローカルとリモートが分�
   assert.ok(!existsSync(path.join(dir, "remote.txt")));
 });
 
-test("finish: prTarget のある枝は、切り出し元ではなく指定した宛先へ PR を作る", () => {
-  const { repo, bmw } = setup({ branches: { main: { protected: true }, develop: { parent: "main", protected: true }, "release/*": { parent: "develop", prTarget: "main" } } });
+test("finish: target の宛先ごとに PR を作り、既にある PR は作り直さず、差分の無い宛先は飛ばす", () => {
+  const { repo, bmw } = setup({ branches: { main: { protected: true }, develop: { parent: "main", protected: true }, "release/*": { parent: "develop", target: ["main", "develop"] } } });
   git(repo, "push", "-q", "origin", "main:develop");
   git(repo, "branch", "develop", "main");
-  // gh の代役: 呼び出しの引数を記録し、pr create は URL を返す
+  // gh の代役: 呼び出しを記録し、pr create した宛先は以後 pr list で返す
   const bin = mkdtempSync(path.join(tmpdir(), "bmw-gh-"));
   const log = path.join(bin, "gh.log");
-  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\necho "$*" >> "${log}"\n[ "$2" = create ] && echo https://example.invalid/pr/1\nexit 0\n`, { mode: 0o755 });
+  writeFileSync(path.join(bin, "gh"), `#!/bin/sh
+echo "$*" >> "${log}"
+[ "$1" = --version ] && exit 0
+if [ "$2" = create ]; then touch "${bin}/pr-$4"; echo "https://example.invalid/pr/$4"; fi
+if [ "$2" = list ] && [ -f "${bin}/pr-$6" ]; then echo "https://example.invalid/pr/$6"; fi
+exit 0
+`, { mode: 0o755 });
+  const finish = () => spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "finish", "release/v1"], { cwd: repo, encoding: "utf8", env: { ...GIT_ENV, PATH: `${bin}:${process.env.PATH}` } });
+  const commit = (dir, name) => {
+    writeFileSync(path.join(dir, name), name);
+    execFileSync("sh", ["-c", `git add ${name} && git commit -qm ${name}`], { cwd: dir, env: GIT_ENV });
+  };
+  const creates = () => readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("pr create"));
+
+  // コミットが無ければ、どちらの宛先にも PR を作らない
+  bmw("start", "release/v1");
+  const r0 = finish();
+  assert.equal(r0.status, 0, r0.stderr);
+  assert.match(r0.stderr, /skipped: no commits to merge into main/);
+  assert.equal(creates().length, 0);
+
   const dir = bmw("start", "release/v1").stdout.trim();
-  const r = spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "finish", "release/v1"], { cwd: repo, encoding: "utf8", env: { ...GIT_ENV, PATH: `${bin}:${process.env.PATH}` } });
-  assert.equal(r.status, 0, r.stderr);
+  commit(dir, "a.txt");
+  const r1 = finish();
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.equal(r1.stdout.trim(), "https://example.invalid/pr/main\nhttps://example.invalid/pr/develop");
+  assert.equal(creates().length, 2);
   assert.ok(!existsSync(dir));
-  assert.match(readFileSync(log, "utf8"), /pr create --base main --head release\/v1/);
+
+  // 追加のコミットは push で既存の PR に反映され、PR は増えない
+  commit(bmw("start", "release/v1").stdout.trim(), "b.txt");
+  const r2 = finish();
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(r2.stdout.trim(), r1.stdout.trim());
+  assert.equal(creates().length, 2);
 });

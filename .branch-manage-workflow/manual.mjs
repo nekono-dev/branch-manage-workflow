@@ -39,8 +39,7 @@ export function gitGraph(cfg) {
   };
   const later = [];
   const merge = (e, name) => {
-    const out = [`  checkout ${q(e.prTarget)}`, `  merge ${q(name)} tag: "PR"`];
-    (e.prTarget === e.parent ? lines : later).push(...out);
+    for (const t of e.target) (t === e.parent ? lines : later).push(`  checkout ${q(t)}`, `  merge ${q(name)} tag: "PR"`);
   };
   const walk = (e) => {
     if (e.parent) lines.push(`  checkout ${q(e.parent)}`, `  branch ${q(e.key)}`, `  checkout ${q(e.key)}`, "  commit");
@@ -82,11 +81,13 @@ const TEXT = {
 
 この操作だけは、フックが許可します（親の取り込みだけを含む場合に限ります）。
 `,
-    target: (t) => `（PR の宛先: \`${t}\`）`,
+    target: (ts) => `（PR の宛先: ${ts.map((t) => `\`${t}\``).join("、")}）`,
     splitSection: (list) => `
-## 切り出し元と PR の宛先が異なるブランチ
+## PR の宛先が切り出し元と異なる、または複数あるブランチ
 
-${list.map((e) => `\`${e.key}\` は \`${e.parent}\` から切り、PR は \`${e.prTarget}\` に出します。`).join("")}PR のマージ後は、次の「親の変更を取り込む」の手順などで、切り出し元にも変更を反映してください。
+\`finish\` は宛先ごとに PR を1つ作ります。すべての PR を確認してマージしてください。宛先に無いコミットが無い場合、その宛先の PR は作りません。
+
+${list.map((e) => `- \`${e.key}\`: \`${e.parent}\` から切り、PR の宛先は ${e.target.map((t) => `\`${t}\``).join("、")}${e.target.includes(e.parent) ? "" : `（\`${e.parent}\` への反映は手作業です）`}`).join("\n")}
 `,
     syncSection: `
 ## リモートへの追従
@@ -178,11 +179,13 @@ To merge the parent into such a branch, do not create a work branch. On that bra
 
 The hook allows only this operation (and only when the change consists of nothing but merging the parent).
 `,
-    target: (t) => ` (PR target: \`${t}\`)`,
+    target: (ts) => ` (PR targets: ${ts.map((t) => `\`${t}\``).join(", ")})`,
     splitSection: (list) => `
-## Branches whose PR target differs from the parent
+## Branches with other or multiple PR targets
 
-${list.map((e) => `\`${e.key}\` is cut from \`${e.parent}\` and its PR targets \`${e.prTarget}\`. `).join("")}After the PR is merged, bring the change back into the parent as well (see merging the parent into a branch).
+\`finish\` creates one PR per target. Review and merge all of them. No PR is created for a target that already has all the commits.
+
+${list.map((e) => `- \`${e.key}\`: cut from \`${e.parent}\`, PR targets ${e.target.map((t) => `\`${t}\``).join(", ")}${e.target.includes(e.parent) ? "" : ` (bring the change back into \`${e.parent}\` by hand)`}`).join("\n")}
 `,
     syncSection: `
 ## Catching up with the remote
@@ -255,6 +258,9 @@ ${mergeSection}
   },
 };
 
+// PR の宛先が「切り出し元だけ」ではないブランチ
+const differs = (e) => !!e.parent && (e.target.length !== 1 || e.target[0] !== e.parent);
+
 // 設定の項目名（protected / parent / default）と、設定から決まるブランチ名の例をまとめて本文に埋め込む。
 // lang は "ja" か "en"。otherHref は切り替え先の言語版へのリンク（同じフォルダからの相対パス）
 export function manual(cfg, lang = "ja", otherHref = null) {
@@ -263,7 +269,7 @@ export function manual(cfg, lang = "ja", otherHref = null) {
   const rows = entries
     .map((e) => {
       const name = `\`${e.key}\`${e.key === cfg.default ? t.defaultTag : ""}`;
-      return `| ${name} | ${e.protected ? t.denied : t.allowed} | ${e.parent ? `\`${e.parent}\`` : "-"}${e.prTarget !== e.parent ? t.target(e.prTarget) : ""} | ${e.protected ? "-" : t.prLabel[e.pr]} |`;
+      return `| ${name} | ${e.protected ? t.denied : t.allowed} | ${e.parent ? `\`${e.parent}\`` : "-"}${differs(e) ? t.target(e.target) : ""} | ${e.protected ? "-" : t.prLabel[e.pr]} |`;
     })
     .join("\n");
   const short = cfg.default ? cfg.branches[cfg.default] : null;
@@ -271,7 +277,7 @@ export function manual(cfg, lang = "ja", otherHref = null) {
   const sample = short ? `${short.prefix}${t.name}` : t.branchName;
   const wtDir = `.worktree/${sample.replace(/\//g, "-")}`; // worktree のディレクトリ名: ブランチ名の / を - にする
   const merged = entries.filter((e) => e.protected && e.parent);
-  const split = entries.filter((e) => e.prTarget !== e.parent);
+  const split = entries.filter(differs);
   const text = t.body({
     startLine: short ? t.startShort(sample, other?.prefix) : t.startFull,
     wtDir,

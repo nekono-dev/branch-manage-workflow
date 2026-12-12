@@ -26,7 +26,7 @@ Once the requested change is complete and verified, run `finish` **before ending
 1. Commit everything (`finish` fails on uncommitted changes).
 2. `cd <original checkout>` as a standalone Bash call.
 3. `node .branch-manage-workflow/bmw.mjs finish <branch>`
-4. Report the PR URL (or the pushed branch if there is no PR).
+4. Report every PR URL (or the pushed branch if there is no PR).
 
 `finish` pushes, opens the PR if required, and removes the worktree. Do not run `git push`, `gh pr create`, or `git worktree remove` yourself.
 Add `--pr` when a PR is optional and wanted.
@@ -36,7 +36,7 @@ Skip `finish` only if the work is incomplete (failing tests, need the user's ans
 
 ## After finish
 - Follow-ups or review fixes: `start` the same branch again, then `finish` again.
-- If that PR is already merged, use a new branch name.
+- If its PRs are already merged, use a new branch name.
 - bmw does not merge; leave merging to the user.
 
 ## If blocked

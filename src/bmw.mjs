@@ -134,6 +134,22 @@ function start(args) {
   console.log(dir);
 }
 
+// 宛先（target）ごとに PR を1つ用意する。同じ比較元・比較先の PR が既にあればそのまま使う（push したコミットは PR に反映される）。
+// 宛先に無いコミットが1つも無ければ PR は作れないので飛ばす。途中で失敗しても、再実行すれば残りを作れる
+function openPrs(targets, branch, cwd) {
+  for (const base of targets) {
+    console.error(`base: ${base}`);
+    const existing = run("gh", ["pr", "list", "--head", branch, "--base", base, "--json", "url", "--jq", ".[0].url"], { cwd });
+    if (existing) {
+      console.log(existing);
+      continue;
+    }
+    run("git", ["fetch", "origin", base], { cwd, stdio: "pipe" });
+    if (run("git", ["rev-list", "--count", `origin/${base}..HEAD`], { cwd }) === "0") console.error(`skipped: no commits to merge into ${base}`);
+    else console.log(run("gh", ["pr", "create", "--base", base, "--head", branch, "--fill"], { cwd }));
+  }
+}
+
 // 取り込む: 居るブランチの設定に従う。PR は required なら必ず、optional は --pr のときだけ、none は作らない（push のみ）
 function finish(args) {
   const root = gitRoot();
@@ -150,15 +166,11 @@ function finish(args) {
   if (flags.has("--no-pr") && entry.pr === "required") die(`${entry.key} requires a PR; --no-pr is not allowed`);
   if (flags.has("--pr") && entry.pr === "none") die(`${entry.key} does not create PRs (pr: none)`);
   const doPr = entry.pr === "required" || (entry.pr === "optional" && flags.has("--pr"));
-  if (doPr && !entry.prTarget) die(`${entry.key} has no parent to open a PR against`);
+  if (doPr && !entry.target.length) die(`${entry.key} has no parent to open a PR against`);
   if (run("git", ["status", "--porcelain"], { cwd })) die("uncommitted changes");
   run("git", ["push", "-u", "origin", branch], { cwd });
-  if (doPr) {
-    // PR の宛先は prTarget（省略時は親）。同じ比較元・比較先のPRが既にあれば再利用（再試行できるように）
-    console.error(`base: ${entry.prTarget}`);
-    const existing = run("gh", ["pr", "list", "--head", branch, "--base", entry.prTarget, "--json", "url", "--jq", ".[0].url"], { cwd });
-    console.log(existing || run("gh", ["pr", "create", "--base", entry.prTarget, "--head", branch, "--fill"], { cwd }));
-  } else console.error(`pushed: ${branch} (no PR)`);
+  if (doPr) openPrs(entry.target, branch, cwd);
+  else console.error(`pushed: ${branch} (no PR)`);
   // .worktree 配下の作業場所だけ片付ける（メインの作業コピーや他の場所は残す）。
   // 片付けた場合は、push 済み（origin と同じ位置）のローカルブランチも消す。再開は常にリモートから行う
   const rel = path.relative(path.join(root, ".worktree"), cwd);

@@ -94,11 +94,12 @@ test("出力先: 設定の manualFile が英語版、日本語版は拡張子の
   assert.deepEqual(manualFiles("guide/x"), { en: "guide/x", ja: "guide/x_ja" });
 });
 
-test("PR の宛先が親と異なる枝は、宛先へ合流し、表と説明に宛先が出る", () => {
+test("宛先が複数ある枝は、すべての宛先へ合流し、表と説明に宛先が出る", () => {
   const c = parseConfig(TEMPLATES.gitflow);
   const g = gitGraph(c);
   assert.match(g, /checkout "main"\n  merge "release\/example" tag: "PR"/);
+  assert.match(g, /checkout "develop"\n  merge "release\/example" tag: "PR"/);
   const m = manual(c);
-  assert.ok(m.includes("| `release/*` | 可 | `develop`（PR の宛先: `main`） | 必ず作る |"));
-  assert.ok(m.includes("## 切り出し元と PR の宛先が異なるブランチ"));
+  assert.ok(m.includes("| `release/*` | 可 | `develop`（PR の宛先: `main`、`develop`） | 必ず作る |"));
+  assert.ok(m.includes("- `hotfix/*`: `main` から切り、PR の宛先は `main`、`develop`\n"));
 });

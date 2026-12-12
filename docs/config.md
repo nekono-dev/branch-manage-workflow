@@ -27,15 +27,15 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
     "main":      { "protected": true },
     "develop":   { "parent": "main", "protected": true },
     "feature/*": { "parent": "develop" },
-    "release/*": { "parent": "develop", "prTarget": "main" },
-    "hotfix/*":  { "parent": "main" }
+    "release/*": { "parent": "develop", "target": ["main", "develop"] },
+    "hotfix/*":  { "parent": "main", "target": ["main", "develop"] }
   }
 }
 ```
 
 - `feature/*`: `develop` から切り、PR で `develop` に取り込む。
-- `release/*`: `develop` から切り、PR で `main` に取り込む。マージ後、`develop` で `git merge origin/main` を実行して変更を戻し、push する。
-- `hotfix/*`: `main` から切り、PR で `main` に取り込む。`develop` への反映は `release/*` と同じ手順で行う。
+- `release/*`: `develop` から切り、`main` と `develop` のそれぞれに PR を作成する。
+- `hotfix/*`: `main` から切り、`main` と `develop` のそれぞれに PR を作成する。
 
 `develop` は自動では作成されない。導入後に `main` から作成して push する。
 
@@ -75,9 +75,19 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 | 項目 | 意味 | 省略時の値 |
 |---|---|---|
 | `parent` | 切り出し元のブランチ | なし（根のブランチには指定しない） |
-| `prTarget` | `finish` で作成する PR の宛先 | `parent` と同じ |
+| `target` | `finish` で作成する PR の宛先のリスト（`["main", "develop"]`） | `parent` のみ |
 | `protected` | 直接の commit・merge・cherry-pick・push を禁止する | `false` |
 | `pr` | `finish` で PR を作成するか。`required`（必ず作成）、`optional`（`--pr` を指定した場合のみ作成）、`none`（作成せず push のみ） | `required` |
+
+### 2.1 複数の宛先
+
+`finish` は、`target` の宛先ごとに PR を1つ作成する。次の規則に従う。
+
+- 同じ宛先の PR が既にある場合は作り直さない。push したコミットは、その PR に反映される。
+- 宛先にないコミットが1つもない場合は、その宛先の PR を作成しない。
+- 途中で失敗した場合は、`finish` を再実行すると残りの PR を作成する。
+
+すべての PR を確認してマージする。GitHub の「Automatically delete head branches」を有効にしている場合に、片方をマージした時点でブランチが削除され、残りの PR に影響しないかは未確認である。
 
 ## 3. 全体の項目
 
@@ -102,6 +112,6 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 
 - パターンに `parent` がない。`parent` が `branches` にない名前やパターンを指している。`parent` が循環している。
 - パターンどうしが重なる（`a/*` と `a/b/*`）。固定の名前がパターンに該当する（`feature/*` と `feature/x`）。
-- `prTarget` が `branches` にない名前やパターン、自分自身を指している。`pr: none` のブランチに `prTarget` を指定している。
+- `target` がリストでない、空である、重複がある。`branches` にない名前やパターン、自分自身を含む。`pr: none` のブランチに指定している。
 - 直接コミット型のブランチ（`protected` でなく、`pr` が `required` でないもの。パターンC の `release/*`）を、別の直接コミット型から切る。PR を必須とする作業ブランチは、どのブランチからでも切れる。
 - 旧形式の項目（`bases`、`defaultBase`、最上位の `prefix`）が残っている。

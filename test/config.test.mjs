@@ -79,15 +79,18 @@ test("manualFile は相対パスのみ（絶対パスと .. は例外）", () =>
   assert.throws(() => P({ main: {} }, { manualFile: "a/../../x.md" }), /manualFile/);
 });
 
-test("雛形はすべて読み込める。prTarget の省略時は parent", () => {
+test("雛形はすべて読み込める。target の省略時は parent だけ", () => {
   for (const [name, raw] of Object.entries(TEMPLATES)) assert.doesNotThrow(() => parseConfig(raw), name);
   const c = parseConfig(TEMPLATES.gitflow);
-  assert.equal(c.branches["release/*"].prTarget, "main");
-  assert.equal(c.branches["feature/*"].prTarget, "develop");
+  assert.deepEqual(c.branches["release/*"].target, ["main", "develop"]);
+  assert.deepEqual(c.branches["hotfix/*"].target, ["main", "develop"]);
+  assert.deepEqual(c.branches["feature/*"].target, ["develop"]);
+  assert.deepEqual(c.branches.main.target, []);
 });
-test("prTarget は branches にある固定名だけを指定でき、pr: none とは併用できない", () => {
+test("target は branches にある固定名のリストだけを指定でき、pr: none とは併用できない", () => {
   const base = { main: { protected: true }, "dev/*": { parent: "main" } };
-  assert.throws(() => P({ ...base, "release/*": { parent: "main", prTarget: "nope" } }), /prTarget/);
-  assert.throws(() => P({ ...base, "release/*": { parent: "main", prTarget: "dev/*" } }), /prTarget/);
-  assert.throws(() => P({ ...base, "release/*": { parent: "main", prTarget: "main", pr: "none" } }), /prTarget/);
+  for (const target of ["main", [], ["nope"], ["dev/*"], ["main", "main"], [1]])
+    assert.throws(() => P({ ...base, "release/*": { parent: "main", target } }), /target/, JSON.stringify(target));
+  assert.throws(() => P({ ...base, "release/*": { parent: "main", target: ["main"], pr: "none" } }), /target/);
+  assert.throws(() => P({ ...base, "release/*": { parent: "main", prTarget: "main" } }), /renamed to "target"/);
 });
