@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { INITIAL_CONFIG, isDirectType, loadConfig, parseConfig, resolveBranch } from "../src/config.mjs";
+import { INITIAL_CONFIG, TEMPLATES, isDirectType, loadConfig, parseConfig, resolveBranch } from "../src/config.mjs";
 
 const dirWith = (obj) => {
   const d = mkdtempSync(path.join(tmpdir(), "bmw-c-"));
@@ -41,9 +41,9 @@ test("値の型と列挙を検証する", () => {
   assert.throws(() => P({ main: {}, a: { parent: "" } }), /parent/);
 });
 test("パターンには parent が必須", () => assert.throws(() => P({ "dev/*": {} }), /requires parent/));
-test("parent は branches にある固定名のみ", () => {
+test("parent は branches にあるもののみ。固定名の枝はパターンを親にできない", () => {
   assert.throws(() => P({ main: {}, "dev/*": { parent: "nope" } }), /parent "nope"/);
-  assert.throws(() => P({ main: {}, "a/*": { parent: "main" }, "b/*": { parent: "a/*" } }), /parent "a\/\*"/);
+  assert.throws(() => P({ main: {}, "a/*": { parent: "main" }, b: { parent: "a/*" } }), /only for a pattern/);
 });
 test("parent の循環は例外", () => assert.throws(() => P({ a: { parent: "b" }, b: { parent: "a" } }), /cycle/));
 test("パターンの重なりと、パターンに該当する固定名は例外", () => {
@@ -77,4 +77,29 @@ test("manualFile は相対パスのみ（絶対パスと .. は例外）", () =>
   assert.equal(P({ main: {} }, { manualFile: "guide/x.md" }).manualFile, "guide/x.md");
   assert.throws(() => P({ main: {} }, { manualFile: "/etc/x.md" }), /manualFile/);
   assert.throws(() => P({ main: {} }, { manualFile: "a/../../x.md" }), /manualFile/);
+});
+
+test("雛形はすべて読み込める。target の省略時は parent だけ", () => {
+  for (const [name, raw] of Object.entries(TEMPLATES)) assert.doesNotThrow(() => parseConfig(raw), name);
+  const c = parseConfig(TEMPLATES.gitflow);
+  assert.deepEqual(c.branches["release/*"].target, ["main", "develop"]);
+  assert.deepEqual(c.branches["hotfix/*"].target, ["main", "develop"]);
+  assert.deepEqual(c.branches["feature/*"].target, ["develop"]);
+  assert.deepEqual(c.branches.main.target, []);
+});
+test("target は branches にある固定名のリストだけを指定でき、pr: none とは併用できない", () => {
+  const base = { main: { protected: true }, "dev/*": { parent: "main" } };
+  for (const target of ["main", [], ["nope"], ["dev/*"], ["main", "main"], [1]])
+    assert.throws(() => P({ ...base, "release/*": { parent: "main", target } }), /target/, JSON.stringify(target));
+  assert.throws(() => P({ ...base, "release/*": { parent: "main", target: ["main"], pr: "none" } }), /target/);
+});
+
+test("パターンを親にできるのはパターンだけで、target は併用できない", () => {
+  const base = { main: { protected: true }, "develop/*": { parent: "main", protected: true } };
+  const c = P({ ...base, "feature/*": { parent: ["develop/*"] } });
+  assert.deepEqual([c.branches["feature/*"].nested, c.branches["feature/*"].parent], [true, null]);
+  assert.throws(() => P({ ...base, x: { parent: "develop/*" } }), /pattern/);
+  assert.throws(() => P({ ...base, "feature/*": { parent: ["develop/*", "main"] } }), /pattern/);
+  assert.throws(() => P({ ...base, "feature/*": { parent: "develop/*", target: ["main"] } }), /target/);
+  assert.throws(() => P({ ...base, "feature/*": { parent: "develop/*" }, "task/*": { parent: "feature/*" } }), /fixed branch/);
 });

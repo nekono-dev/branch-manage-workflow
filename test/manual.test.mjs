@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseConfig } from "../src/config.mjs";
+import { TEMPLATES, parseConfig } from "../src/config.mjs";
 import { gitGraph, manual, manualFiles } from "../src/manual.mjs";
 
 const full = parseConfig({
@@ -92,4 +92,42 @@ test("日本語版の冒頭には英語版への切り替えリンクがある�
 test("出力先: 設定の manualFile が英語版、日本語版は拡張子の前に _ja を付ける", () => {
   assert.deepEqual(manualFiles("docs/branch-rule.md"), { en: "docs/branch-rule.md", ja: "docs/branch-rule_ja.md" });
   assert.deepEqual(manualFiles("guide/x"), { en: "guide/x", ja: "guide/x_ja" });
+});
+
+test("宛先が複数ある枝は、すべての宛先へ合流し、表と説明に宛先が出る", () => {
+  const c = parseConfig(TEMPLATES.gitflow);
+  const g = gitGraph(c);
+  assert.match(g, /checkout "main"\n  merge "release\/example" tag: "PR"/);
+  assert.match(g, /checkout "develop"\n  merge "release\/example" tag: "PR"/);
+  const m = manual(c);
+  assert.ok(m.includes("| `release/*` | 可 | `develop`（PR の宛先: `main`、`develop`） | 必ず作る |"));
+  assert.ok(m.includes("- `hotfix/*`: `main` から切り、PR の宛先は `main`、`develop`\n"));
+});
+
+test("cgflow: feature は develop / hotfix の例から分岐して合流し、表と説明に親の指定方法が出る", () => {
+  const c = parseConfig(TEMPLATES.cgflow);
+  const g = gitGraph(c);
+  assert.ok(g.indexOf('merge "feature/001/example"') < g.indexOf('merge "develop/001"'));
+  assert.match(g, /merge "feature\/002\/example"/);
+  const m = manual(c);
+  assert.ok(m.includes("| `feature/*` | 可 | `develop/*` / `hotfix/*` | 必ず作る |"));
+  assert.ok(m.includes("| `develop/*` | 不可 | `main` | 必ず作る |"));
+  assert.ok(m.includes("名前は `feature/<ID>/<名前>`"));
+  assert.ok(manual(c, "en").includes("Name it `feature/<id>/<name>`"));
+});
+
+test("gitflow: develop から main への合流は描かず、release は main → develop の順に合流する", () => {
+  const g = gitGraph(parseConfig(TEMPLATES.gitflow));
+  assert.doesNotMatch(g, /merge "develop"/);
+  assert.match(g, /checkout "main"\n  merge "release\/example" tag: "PR"\n  checkout "develop"\n  merge "release\/example"/);
+});
+
+test("合流点や分岐点からは、コミットを挟んでから枝を分ける（線が重ならないように）", () => {
+  for (const [name, raw] of Object.entries(TEMPLATES)) {
+    const g = gitGraph(parseConfig(raw));
+    assert.doesNotMatch(g, /merge [^\n]+\n(  checkout [^\n]+\n)?  branch /, name);
+  }
+  const g = gitGraph(parseConfig(TEMPLATES.gitflow));
+  assert.match(g, /checkout "develop"\n  commit\n  branch "release\/example"/);
+  assert.match(g, /checkout "main"\n  commit\n  branch "hotfix\/example"/);
 });

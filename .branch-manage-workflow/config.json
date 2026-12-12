@@ -1,7 +1,7 @@
 {
-  "default": "dev/*",
+  "default": "feature/*",
   "branches": {
     "main": { "protected": true },
-    "dev/*": { "parent": "main" }
+    "feature/*": { "parent": "main" }
   }
 }

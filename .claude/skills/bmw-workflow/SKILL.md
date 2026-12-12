@@ -9,7 +9,9 @@ Command: `node .branch-manage-workflow/bmw.mjs` (no `bmw` on PATH). For this wor
 
 ## 1. Start (from the original checkout)
 `node .branch-manage-workflow/bmw.mjs start <branch>`
-- Read `.branch-manage-workflow/config.json` first. `<branch>` must match a key in `branches` (e.g. `dev/<topic>` for `dev/*`).
+- Read `.branch-manage-workflow/config.json` first. `<branch>` must match a key in `branches` (e.g. `feature/<topic>` for `feature/*`).
+- If the key's `parent` is a pattern (e.g. `develop/*`), name the branch `<prefix><id>/<topic>`, where `<id>` is the `*` part of the parent, any string (`feature/blog/api` is cut from `develop/blog` or `hotfix/blog`). If that parent does not exist, `start` it first (this also pushes it).
+- Never commit on a `protected` branch. Run `finish` on a protected pattern branch (`develop/<id>`) only when the user asks to open its PR.
 - The last output line is the worktree path.
 - If `start` fails, never edit the original checkout instead. Fix the cause or stop and report.
 - Run `cd <path>` once, as a standalone Bash call. It carries over to later calls.
@@ -26,7 +28,7 @@ Once the requested change is complete and verified, run `finish` **before ending
 1. Commit everything (`finish` fails on uncommitted changes).
 2. `cd <original checkout>` as a standalone Bash call.
 3. `node .branch-manage-workflow/bmw.mjs finish <branch>`
-4. Report the PR URL (or the pushed branch if there is no PR).
+4. Report every PR URL (or the pushed branch if there is no PR).
 
 `finish` pushes, opens the PR if required, and removes the worktree. Do not run `git push`, `gh pr create`, or `git worktree remove` yourself.
 Add `--pr` when a PR is optional and wanted.
@@ -36,7 +38,7 @@ Skip `finish` only if the work is incomplete (failing tests, need the user's ans
 
 ## After finish
 - Follow-ups or review fixes: `start` the same branch again, then `finish` again.
-- If that PR is already merged, use a new branch name.
+- If its PRs are already merged, use a new branch name.
 - bmw does not merge; leave merging to the user.
 
 ## If blocked
