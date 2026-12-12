@@ -1,82 +1,86 @@
 # 仕様
 
-コマンドは `node .branch-manage-workflow/bmw.mjs <コマンド>` の形で実行します。必要なものは、Node.js 18 以上、git、GitHub CLI（`gh`。PR の作成に使います）です。
+コマンドは `node .branch-manage-workflow/bmw.mjs <コマンド>` の形式で実行する。必要なものは、Node.js 18 以上、git、GitHub CLI（`gh`。PR の作成に使う）である。
 
-## install（導入と更新）
+## 1. install（導入と更新）
 
 ```sh
 npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジトリ]
 ```
 
-導入先を省略すると、現在のリポジトリに入れます。次のものを配置します。
+導入先を省略した場合は、現在のリポジトリに導入する。配置するものは次のとおりである。
 
 | 配置先 | 内容 |
 |---|---|
 | `.branch-manage-workflow/` | ツール本体と `config.json`（`config.json` は上書きしない） |
-| `.claude/settings.json`、`.codex/hooks.json` | コマンドの実行前に割り込むフック。既存の設定は残して追加する |
-| `.claude/skills/bmw-workflow/`、`.agents/skills/bmw-workflow/` | エージェント向けの手順書（下記） |
-| `docs/branch-rule.md`、`docs/branch-rule_ja.md` | 設定から作る運用マニュアル（設定が不正なときは作らない） |
+| `.claude/settings.json`、`.codex/hooks.json` | コマンドの実行前に割り込むフック。既存の設定は保持して追加する |
+| `.claude/settings.json` の `permissions.allow` | `finish` を確認なしで実行する許可ルール。既存のルールは保持して追加する |
+| `.claude/skills/bmw-workflow/`、`.agents/skills/bmw-workflow/` | エージェント向けの手順書 |
+| `docs/branch-rule.md`、`docs/branch-rule_ja.md` | 設定から生成する運用マニュアル（設定が不正な場合は生成しない） |
 | `.gitignore` | 作業フォルダ `.worktree/` を追記する |
 
-更新も同じコマンドです。ツール本体と手順書は最新の内容で上書きされるので、手順書を手で書き換えても残りません。配置済みの `bmw.mjs` から `install` を実行してもツール本体は更新されないため、`npx` を使ってください。版を固定したい場合は、`github:nekono-dev/branch-manage-workflow#<タグまたはコミット>` と指定します。
+更新も同じコマンドで行う。ツール本体と手順書は最新の内容で上書きされるため、手順書への手作業の変更は残らない。配置済みの `bmw.mjs` から `install` を実行してもツール本体は更新されないため、`npx` を使う。版を固定する場合は、`github:nekono-dev/branch-manage-workflow#<タグまたはコミット>` を指定する。
 
-配置したファイルは、作業ブランチの切り出し元（`main` など）にコミットしてください。
+配置されたファイルは、作業ブランチの切り出し元（`main` など）にコミットする。
 
-## start（作業を始める）
+## 2. start（作業の開始）
 
 ```sh
 node .branch-manage-workflow/bmw.mjs start <名前またはブランチ名>
 ```
 
-設定に当てはまる名前（`dev/foo` や `release/v0.2`）はそのまま使います。当てはまらない短い名前（`foo`）には、`default` の型の先頭部分を付けて `dev/foo` にします。直接変更を禁止したブランチは指定できません。
+設定に該当する名前（`dev/foo`、`release/v0.2`）はそのまま使う。該当しない短い名前（`foo`）には、`default` のパターンの接頭辞を付けて `dev/foo` とする。直接変更を禁止したブランチは指定できない。
 
-GitHub 側に同じ名前のブランチがあればそれを取得して再開し、なければ切り出し元の最新から新しく作ります。結果は `created`（新規）か `resumed`（再開）として表示され、最後の行に作業フォルダのパスが出ます。フォルダ名はブランチ名の `/` を `-` にしたものです（`dev/foo` は `.worktree/dev-foo`）。`.env` のような git の管理対象外のファイルは、作業フォルダへコピーされます（`node_modules` と `.worktree` は除きます）。
+GitHub 側に同名のブランチがある場合は取得して再開し、ない場合は切り出し元の最新から作成する。結果は `created`（新規）または `resumed`（再開）と表示し、最終行に作業フォルダのパスを出力する。フォルダ名は、ブランチ名の `/` を `-` に置き換えたものである（`dev/foo` は `.worktree/dev-foo`）。`.env` などの git の管理対象外のファイルは、作業フォルダへコピーする（`node_modules` と `.worktree` を除く）。
 
-そのブランチをすでにどこかで開いている場合は、新しいフォルダを作らず、そのパスを表示します。GitHub 側が先に進んでいれば追いつかせます。手元と GitHub 側の履歴が分かれている場合や、未コミットの変更と衝突する場合は、何も変えずに止まります。
+指定したブランチを既に開いている場合は、新しいフォルダを作らず、そのパスを出力する。GitHub 側が先行していれば、手元を追従させる。手元と GitHub 側の履歴が分岐している場合や、未コミットの変更と衝突する場合は、何も変更せずに終了する。
 
-## finish（作業を終える）
+## 3. finish（作業の完了）
 
 ```sh
 node .branch-manage-workflow/bmw.mjs finish [名前] [--pr|--no-pr]
 ```
 
-未コミットの変更がないことを確かめて push し、設定に応じて切り出し元への PR を作ります（すでにあれば、その PR を表示します）。名前を省略すると、現在いるフォルダのブランチが対象です。`pr: required` のブランチに `--no-pr` を、`pr: none` のブランチに `--pr` を付けるとエラーになります。
+未コミットの変更がないことを確認して push し、設定に応じて切り出し元への PR を作成する（既にある場合は、その PR を出力する）。名前を省略した場合は、現在のフォルダのブランチを対象とする。`pr: required` のブランチに `--no-pr` を、`pr: none` のブランチに `--pr` を指定するとエラーになる。
 
-作業フォルダが `.worktree/` の下にあれば、フォルダを削除します。push 済みなら、手元のブランチも削除します。GitHub 側には残るので、同じ名前で `start` すれば再開できます。途中で別の端末へ移りたいときは、`finish` を使わず、作業フォルダで `git push -u origin <ブランチ>` を実行してください。
+作業フォルダが `.worktree/` 配下にある場合は、フォルダを削除する。push 済みであれば、手元のブランチも削除する。GitHub 側には残るため、同じ名前で `start` すれば再開できる。作業の途中で別の端末へ移る場合は、`finish` を使わず、作業フォルダで `git push -u origin <ブランチ>` を実行する。
 
-再開は、常に GitHub 側のブランチが基準です。手元にだけブランチが残っていて、切り出し元に無いコミットがある場合は、push していない作業とみなして止まります（push するか、`git branch -D` で削除します）。GitHub に接続できないときも、作り直さずに止まります。
+再開は、常に GitHub 側のブランチを基準とする。手元にのみブランチが残り、切り出し元にないコミットがある場合は、未 push の作業とみなして終了する（push するか、`git branch -D` で削除する）。GitHub に接続できない場合も、作り直さずに終了する。
 
-## エージェント向けの手順書
+## 4. エージェント向けの手順書
 
-フックで拒否するだけだと、エージェントは使えないコマンドを試しては失敗し、トークン（利用量）を余分に使います。手順書（SKILL）は、「直して」「追加して」といった依頼を、`start`、作業とコミット、`finish` の流れに結び付けます。作業が終われば、指示を待たずに `finish` まで実行させます。調査や質問だけの依頼では使いません。
+フックで拒否するだけでは、エージェントは使えないコマンドを試行して失敗し、トークン（利用量）を余分に消費する。手順書（SKILL）は、「直して」「追加して」などの依頼を、`start`、作業とコミット、`finish` の流れに対応付ける。作業の完了後は、指示を待たずに `finish` まで実行させる。調査や質問のみの依頼では使用しない。
 
-作業フォルダの扱いがエージェントごとに違うため、文面は2種類あります。Claude Code では `cd` で一度移動し、コミットと `finish` はサブエージェントではなく本体が行います。Codex ではコマンドのたびに作業フォルダを指定し、`start`、コミット、`finish` では権限の引き上げを求めます。
+作業フォルダの扱いがエージェントごとに異なるため、手順書は2種類ある。Claude Code では `cd` で一度移動し、コミットと `finish` はサブエージェントではなく本体が行う。Codex ではコマンドのたびに作業フォルダを指定し、`start`、コミット、`finish` で権限の引き上げを要求する。
 
-## 拒否されるコマンド
+## 5. 拒否される操作
 
-フックは次の操作を拒否し、`start` と `finish` を案内します（`blocked:` と表示されます）。
+フックは次の操作を拒否し、`start` と `finish` を案内する（`blocked:` と表示される）。
 
-- 直接変更を禁止したブランチへの merge、commit、cherry-pick、push、pull。`gh pr merge`。
-- 直接コミットするブランチ（`release/*` など）への強制 push。作業ブランチの強制 push は止めません。
-- 設定に合わないブランチの作成。たとえば `main` から切るブランチは `dev/*` のような対応する名前が必要で、`release/*` は切り出し元からしか作れません。
+- 直接変更を禁止したブランチへの merge、commit、cherry-pick、push、pull。および `gh pr merge`。
+- 直接コミット型のブランチ（`release/*` など）への強制 push。作業ブランチの強制 push は拒否しない。
+- 設定に反するブランチの作成。たとえば `main` から切るブランチには `dev/*` などの対応する名前が必要で、`release/*` は切り出し元からのみ作成できる。
 
-作業ブランチどうしのマージや、作業ブランチからの枝分かれは止めません。
+作業ブランチどうしのマージと、作業ブランチからの分岐は拒否しない。
 
-禁止したブランチでも、次の2つは許可します。1つは、自分の切り出し元を取り込む操作です（例の `develop` が `main` を取り込む）。`git merge main`、競合があれば解消して `git commit`、`git push` の順で行います。ほかの変更が混じる場合や、強制 push は拒否します。もう1つは、GitHub 側の自分自身に追いつくだけの `git pull --ff-only` と `git merge --ff-only origin/<ブランチ>` です。
+直接変更を禁止したブランチでも、次の2つの操作は許可する。
 
-## 困ったとき
+1. 切り出し元の取り込み（上の例の `develop` が `main` を取り込む場合）。`git merge main`、競合があれば解消して `git commit`、`git push` の順に行う。他の変更が混在する場合と、強制 push は拒否する。
+2. GitHub 側の同名ブランチへの追従。`git pull --ff-only` と `git merge --ff-only origin/<ブランチ>` が該当する。
 
-`node not found: bmw hook disabled` と表示された場合は、エージェントが動く環境に Node.js を入れてください。フックが黙って無効にならないよう、Node.js が無いとコマンドの実行そのものを止めます。
+## 6. トラブルシューティング
 
-`start` が失敗する場合は、GitHub に接続できるか、切り出し元のブランチが push されているかを確認してください。
+| 症状 | 対処 |
+|---|---|
+| `node not found: bmw hook disabled` と表示される | エージェントの実行環境に Node.js を導入する。フックが暗黙に無効化されないよう、Node.js がない場合はコマンドの実行を停止する |
+| `start` が失敗する | GitHub に接続できるか、切り出し元のブランチが push されているかを確認する |
+| Codex でフックが動作しない | フックを信頼する操作が完了しているかを確認する |
 
-Codex でフックが働かない場合は、フックを信頼する操作が済んでいるかを確認してください。
-
-## manual（運用マニュアルの出力）
+## 7. manual（運用マニュアルの出力）
 
 ```sh
-node .branch-manage-workflow/bmw.mjs manual                          # 画面に出力（--lang ja か --lang en で片方だけ）
-node .branch-manage-workflow/bmw.mjs manual --out docs/branches.md    # 保存（日本語版は docs/branches_ja.md）
+node .branch-manage-workflow/bmw.mjs manual                          # 標準出力へ（--lang ja か --lang en で片方のみ）
+node .branch-manage-workflow/bmw.mjs manual --out docs/branches.md    # ファイルへ保存（日本語版は docs/branches_ja.md）
 ```
 
-設定をもとに、ブランチの一覧、ブランチの関係図、`start` と `finish` の手順を出力します。エージェントを使わないメンバーへの配布に使えます。
+設定をもとに、ブランチの一覧、ブランチの関係図、`start` と `finish` の手順を出力する。エージェントを使わないメンバーへの配布に利用できる。

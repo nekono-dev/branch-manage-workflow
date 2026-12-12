@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { addHook } from "../src/install.mjs";
+import { addHook, addPermission } from "../src/install.mjs";
 
 const tmp = () => path.join(mkdtempSync(path.join(tmpdir(), "bmw-")), "settings.json");
 const CMD = 'node "/x/bin/bmw.mjs" hook';
@@ -42,4 +42,21 @@ test("壊れた JSON は上書きせず例外", () => {
   writeFileSync(f, "{ broken");
   assert.throws(() => addHook(f, CMD), /invalid JSON/);
   assert.equal(readFileSync(f, "utf8"), "{ broken");
+});
+
+test("許可ルールは既存の設定を保持して追加し、重複させない", () => {
+  const f = tmp();
+  writeFileSync(f, JSON.stringify({ permissions: { allow: ["Bash(ls)"], deny: ["Bash(rm:*)"] } }));
+  const rule = "Bash(node .branch-manage-workflow/bmw.mjs finish:*)";
+  assert.equal(addPermission(f, rule), "added");
+  assert.equal(addPermission(f, rule), "unchanged");
+  assert.deepEqual(JSON.parse(readFileSync(f, "utf8")).permissions, { allow: ["Bash(ls)", rule], deny: ["Bash(rm:*)"] });
+});
+
+test("permissions.allow が配列でなければ変更せず例外", () => {
+  const f = tmp();
+  const orig = JSON.stringify({ permissions: { allow: "Bash(ls)" } });
+  writeFileSync(f, orig);
+  assert.throws(() => addPermission(f, "Bash(x)"), /not an array/);
+  assert.equal(readFileSync(f, "utf8"), orig);
 });

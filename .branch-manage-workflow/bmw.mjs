@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
 import { DEFAULT_MANUAL_FILE, INITIAL_CONFIG, loadConfig, resolveBranch } from "./config.mjs";
-import { addHook } from "./install.mjs";
+import { addHook, addPermission } from "./install.mjs";
 import { LANGS, manual, manualFiles } from "./manual.mjs";
 
 const run = (cmd, args, opts = {}) =>
@@ -274,6 +274,12 @@ function install(target) {
     } catch (e) {
       console.log(`${f}: skipped (${e.message})`);
     }
+  }
+  // Claude Code の自動判定に finish（push と PR 作成）が止められないよう、許可ルールを足す
+  try {
+    console.log(`.claude/settings.json permissions: ${addPermission(path.join(root, ".claude/settings.json"), `Bash(node ${DIR}/bmw.mjs finish:*)`)}`);
+  } catch (e) {
+    console.log(`.claude/settings.json permissions: skipped (${e.message})`);
   }
   try {
     run("gh", ["--version"], { stdio: "pipe" });

@@ -110,3 +110,12 @@ test("install は Claude Code と Codex それぞれの SKILL を配備し、更
   execFileSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "install", repo], { stdio: "pipe" });
   assert.equal(readFileSync(path.join(repo, pairs[0][0]), "utf8"), "kept");
 });
+
+test("install は finish の許可ルールを Claude Code の設定に追加し、再実行で重複させない", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  install(repo);
+  assert.match(install(repo), /settings\.json permissions: unchanged/);
+  const conf = JSON.parse(readFileSync(path.join(repo, ".claude/settings.json"), "utf8"));
+  assert.deepEqual(conf.permissions.allow, ["Bash(node .branch-manage-workflow/bmw.mjs finish:*)"]);
+});
