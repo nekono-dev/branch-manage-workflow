@@ -14,7 +14,7 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 |---|---|---|
 | A（標準） | `gitflow` | `main`、`develop`、`feature/*`、`release/*`、`hotfix/*` |
 | B | `oneflow` | `main`、`feature/*` |
-| C | `cgflow` | `main`、`develop/*`、`feature/*`、`hotfix/*` |
+| C（beta） | `cgflow` | `main`、`develop/*`、`feature/*`、`hotfix/*` |
 
 `branches` のキーは、固定のブランチ名（`main`）か、末尾が `/*` のパターン（`feature/*`）である。パターンは、その形の名前を持つすべてのブランチに適用される。
 
@@ -53,7 +53,9 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 
 `feature/*` を `main` から切り、PR で `main` に取り込む。長期間維持するブランチは `main` のみである。
 
-### 1.3 パターンC: cgflow（Clean-history Gitflow）
+### 1.3 パターンC: cgflow（Clean-history Gitflow、beta）
+
+> **beta**: この雛形は試験的な提供である。実際のエージェントでの動作は未検証で、設定の書き方や動作は今後変更する可能性がある。
 
 ```json
 {
@@ -83,7 +85,7 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 
 - [gitflow](example/gitflow_ja.md)
 - [oneflow](example/oneflow_ja.md)
-- [cgflow](example/cgflow_ja.md)
+- [cgflow（beta）](example/cgflow_ja.md)
 
 ## 2. ブランチごとの項目
 
