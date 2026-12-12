@@ -210,6 +210,12 @@ function hook() {
   }));
 }
 
+// エージェント向け SKILL。クライアントごとにシェルの作業フォルダの扱いが違うため文面を分け、それぞれが読む場所へ置く
+const SKILLS = [
+  { src: "skills/claude/SKILL.md", dest: ".claude/skills/bmw-workflow/SKILL.md" },
+  { src: "skills/codex/SKILL.md", dest: ".agents/skills/bmw-workflow/SKILL.md" },
+];
+
 // 導入先リポジトリへスクリプトを配備し、Claude Code / Codex の設定にフックを追加する（既存設定は保持）
 // 使い方: bmw install [導入先リポジトリ]（省略時は現在のリポジトリ）
 function install(target) {
@@ -219,8 +225,15 @@ function install(target) {
   mkdirSync(dest, { recursive: true });
   if (realpathSync(srcDir) !== realpathSync(dest)) {
     for (const f of SCRIPTS) cpSync(path.join(srcDir, f), path.join(dest, f));
+    // SKILL はスクリプトと同じく配布物なので、更新のたびに上書きする
+    for (const s of SKILLS) {
+      const out = path.join(root, s.dest);
+      mkdirSync(path.dirname(out), { recursive: true });
+      cpSync(path.join(srcDir, s.src), out);
+      console.log(`${s.dest}: deployed`);
+    }
   } else {
-    console.error("note: running from the deployed copy; scripts were not updated. To update, run: npx -y github:nekono-dev/branch-manage-workflow install");
+    console.error("note: running from the deployed copy; scripts and skills were not updated. To update, run: npx -y github:nekono-dev/branch-manage-workflow install");
   }
   console.log(`${DIR}/: ${SCRIPTS.join(", ")} deployed`);
   const cfgFile = path.join(dest, "config.json");
@@ -267,7 +280,7 @@ function install(target) {
   } catch {
     console.error("warning: gh (GitHub CLI) not found; `finish` needs it to create PRs");
   }
-  console.error(`note: commit ${DIR}/ and the hook settings so worktrees contain them. Codex requires trusting the hook manually.`);
+  console.error(`note: commit ${DIR}/, the hook settings and the skills so worktrees contain them. Codex requires trusting the hook manually.`);
 }
 
 // 運用マニュアルを出力する。--lang ja|en で1言語だけ、省略すると日本語・英語の両方。
