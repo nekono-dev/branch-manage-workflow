@@ -10,7 +10,7 @@
 作業場所（worktree）とは、元のフォルダとは別に、ブランチごとに用意する作業用のフォルダです。
 
 1. **始める**: `node .branch-manage-workflow/bmw.mjs start <名前>`
-   - `<名前>` は `dev/<名前>` として扱います（設定の `default`）。別の種類は完全名で指定します（例: `start fix/<名前>`）。
+   - `<名前>` は `dev/<名前>` として扱います（設定の `default`）。
    - リモートに同名のブランチがあれば、それを取得して作業を再開します。なければ、親ブランチ（切り出し元）の最新から新しく切ります。
    - 作業場所は `.worktree/dev-<名前>` に作られます。
 2. **作業する**: 作業場所の中で、好きなだけコミットします。この間は、ツールがリモートに触れることはありません。
@@ -27,9 +27,7 @@
 | ブランチ | 直接変更 | 切り出し元（親）・PR の宛先 | `finish` での PR |
 |---|---|---|---|
 | `main` | 不可 | - | - |
-| `develop` | 可 | `main` | `--pr` を付けたときだけ作る |
-| `dev/*`（`start` の既定） | 可 | `develop` | 必ず作る |
-| `fix/*` | 可 | `main` | 必ず作る |
+| `dev/*`（`start` の既定） | 可 | `main` | 必ず作る |
 
 各線がブランチ、丸がコミット、合流が PR によるマージです（パターンのブランチは例）。
 
@@ -38,25 +36,12 @@
 gitGraph
   commit
   checkout "main"
-  branch "develop"
-  checkout "develop"
-  commit
-  checkout "develop"
   branch "dev/example"
   checkout "dev/example"
   commit
   commit
-  checkout "develop"
+  checkout "main"
   merge "dev/example" tag: "PR"
-  checkout "main"
-  merge "develop" tag: "PR"
-  checkout "main"
-  branch "fix/example"
-  checkout "fix/example"
-  commit
-  commit
-  checkout "main"
-  merge "fix/example" tag: "PR"
 ```
 
 ## ルール
