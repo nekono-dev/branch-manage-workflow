@@ -92,5 +92,4 @@ test("target は branches にある固定名のリストだけを指定でき、
   for (const target of ["main", [], ["nope"], ["dev/*"], ["main", "main"], [1]])
     assert.throws(() => P({ ...base, "release/*": { parent: "main", target } }), /target/, JSON.stringify(target));
   assert.throws(() => P({ ...base, "release/*": { parent: "main", target: ["main"], pr: "none" } }), /target/);
-  assert.throws(() => P({ ...base, "release/*": { parent: "main", prTarget: "main" } }), /renamed to "target"/);
 });

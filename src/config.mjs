@@ -67,7 +67,6 @@ export function parseConfig(raw) {
     if (v.protected !== undefined && typeof v.protected !== "boolean") fail(`protected of "${key}" must be a boolean`);
     if (v.pr !== undefined && !PR_MODES.includes(v.pr)) fail(`pr of "${key}" must be one of ${PR_MODES.join(", ")}`);
     if (v.parent !== undefined && (typeof v.parent !== "string" || !v.parent)) fail(`parent of "${key}" must be a branch name`);
-    if (v.prTarget !== undefined) fail(`prTarget of "${key}" was renamed to "target" (a list)`);
     if (v.target !== undefined && !(Array.isArray(v.target) && v.target.length && v.target.every((t) => typeof t === "string" && t)))
       fail(`target of "${key}" must be a non-empty list of branch names`);
     if (v.target && new Set(v.target).size !== v.target.length) fail(`target of "${key}" has duplicates`);
