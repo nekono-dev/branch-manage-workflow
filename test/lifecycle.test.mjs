@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -310,4 +310,17 @@ test("start: 固定名の親がリモートに無ければ、手元の古い親�
 test("start: 親の設定が無い固定名は作れない", () => {
   const { bmw } = setup(FIXED);
   assert.match(bmw("start", "orphan").stderr, /no parent in config\.json/);
+});
+
+test("start: 管理対象外のコピーは、仮想環境を除き、相対リンクを保つ", () => {
+  const { repo, bmw } = setup(CONFIG);
+  writeFileSync(path.join(repo, ".git/info/exclude"), "cache/\n.venv/\n");
+  execFileSync("sh", ["-c", "mkdir -p cache/bin cache/env .venv && echo x > cache/x && ln -s ../x cache/bin/x && touch cache/env/pyvenv.cfg .venv/pyvenv.cfg"], { cwd: repo });
+  const r = bmw("start", "dev/a");
+  assert.equal(r.status, 0, r.stderr);
+  const dir = r.stdout.trim();
+  assert.equal(readlinkSync(path.join(dir, "cache/bin/x")), "../x");
+  assert.ok(!existsSync(path.join(dir, ".venv")));
+  assert.ok(!existsSync(path.join(dir, "cache/env")));
+  assert.doesNotMatch(r.stderr, /\.venv/);
 });

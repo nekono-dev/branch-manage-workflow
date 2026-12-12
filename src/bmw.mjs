@@ -43,6 +43,8 @@ const wtDirOf = (branch) => path.join(gitRoot(), ".worktree", branch.replace(/\/
 
 // 元の作業コピーの Git 無視ファイルを worktree へコピーする（.env 等を使えるようにする）
 const SKIP = new Set([".worktree", "node_modules", ".git"]); // 再帰コピーや巨大ディレクトリを避ける
+// Python の仮想環境は、中のスクリプト（pip など）が作成場所の絶対パスを持つため、コピーすると元の環境を操作してしまう
+const skipCopy = (p) => SKIP.has(path.basename(p)) || existsSync(path.join(p, "pyvenv.cfg"));
 function copyIgnored(dest) {
   const root = gitRoot();
   const list = run("git", ["ls-files", "-o", "-i", "--exclude-standard", "--directory"], { cwd: root })
@@ -51,12 +53,13 @@ function copyIgnored(dest) {
     .map((p) => p.replace(/\/$/, ""));
   const copied = [];
   for (const rel of list) {
-    if (SKIP.has(rel.split("/")[0])) continue;
+    if (rel.split("/")[0] === ".worktree") continue;
     const to = path.join(dest, rel);
     if (existsSync(to)) continue; // 追跡ファイルとの衝突は上書きしない
     const from = path.join(root, rel);
-    if (lstatSync(from).isSymbolicLink()) continue; // シンボリックリンクは対象外
-    cpSync(from, to, { recursive: true, filter: (src) => !SKIP.has(path.basename(src)) });
+    if (lstatSync(from).isSymbolicLink() || skipCopy(from)) continue; // シンボリックリンクは対象外
+    // verbatimSymlinks: 指定しないと、フォルダ内の相対リンクが元の作業コピーを指す絶対パスに書き換わる
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true, filter: (src) => !skipCopy(src) });
     copied.push(rel);
   }
   return copied;
