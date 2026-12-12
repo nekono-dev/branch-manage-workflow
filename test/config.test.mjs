@@ -41,9 +41,9 @@ test("値の型と列挙を検証する", () => {
   assert.throws(() => P({ main: {}, a: { parent: "" } }), /parent/);
 });
 test("パターンには parent が必須", () => assert.throws(() => P({ "dev/*": {} }), /requires parent/));
-test("parent は branches にある固定名のみ", () => {
+test("parent は branches にあるもののみ。固定名の枝はパターンを親にできない", () => {
   assert.throws(() => P({ main: {}, "dev/*": { parent: "nope" } }), /parent "nope"/);
-  assert.throws(() => P({ main: {}, "a/*": { parent: "main" }, "b/*": { parent: "a/*" } }), /parent "a\/\*"/);
+  assert.throws(() => P({ main: {}, "a/*": { parent: "main" }, b: { parent: "a/*" } }), /only for a pattern/);
 });
 test("parent の循環は例外", () => assert.throws(() => P({ a: { parent: "b" }, b: { parent: "a" } }), /cycle/));
 test("パターンの重なりと、パターンに該当する固定名は例外", () => {
@@ -92,4 +92,14 @@ test("target は branches にある固定名のリストだけを指定でき、
   for (const target of ["main", [], ["nope"], ["dev/*"], ["main", "main"], [1]])
     assert.throws(() => P({ ...base, "release/*": { parent: "main", target } }), /target/, JSON.stringify(target));
   assert.throws(() => P({ ...base, "release/*": { parent: "main", target: ["main"], pr: "none" } }), /target/);
+});
+
+test("パターンを親にできるのはパターンだけで、target は併用できない", () => {
+  const base = { main: { protected: true }, "develop/*": { parent: "main", protected: true } };
+  const c = P({ ...base, "feature/*": { parent: ["develop/*"] } });
+  assert.deepEqual([c.branches["feature/*"].nested, c.branches["feature/*"].parent], [true, null]);
+  assert.throws(() => P({ ...base, x: { parent: "develop/*" } }), /pattern/);
+  assert.throws(() => P({ ...base, "feature/*": { parent: ["develop/*", "main"] } }), /pattern/);
+  assert.throws(() => P({ ...base, "feature/*": { parent: "develop/*", target: ["main"] } }), /target/);
+  assert.throws(() => P({ ...base, "feature/*": { parent: "develop/*" }, "task/*": { parent: "feature/*" } }), /fixed branch/);
 });

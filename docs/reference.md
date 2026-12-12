@@ -29,7 +29,7 @@ npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジト�
 node .branch-manage-workflow/bmw.mjs start <名前またはブランチ名>
 ```
 
-設定に該当する名前（`feature/foo`、`release/v0.2`）はそのまま使う。該当しない短い名前（`foo`）には、`default` のパターンの接頭辞を付けて `feature/foo` とする。直接変更を禁止したブランチは指定できない。
+設定に該当する名前（`feature/foo`、`release/v0.2`）はそのまま使う。該当しない短い名前（`foo`）には、`default` のパターンの接頭辞を付けて `feature/foo` とする。直接変更を禁止した固定名のブランチは指定できない。直接変更を禁止したパターン（cgflow の `develop/*`）は指定でき、新規作成した場合はすぐに push する。パターンを `parent` にしたブランチは、名前の ID から親を決める（[設定](config.md)の 1.3 節）。
 
 GitHub 側に同名のブランチがある場合は取得して再開し、ない場合は切り出し元の最新から作成する。結果は `created`（新規）または `resumed`（再開）と表示し、最終行に作業フォルダのパスを出力する。フォルダ名は、ブランチ名の `/` を `-` に置き換えたものである（`feature/foo` は `.worktree/feature-foo`）。`.env` などの git の管理対象外のファイルは、作業フォルダへコピーする（`node_modules` と `.worktree` を除く）。
 
@@ -58,7 +58,7 @@ node .branch-manage-workflow/bmw.mjs finish [名前] [--pr|--no-pr]
 フックは次の操作を拒否し、`start` と `finish` を案内する（`blocked:` と表示される）。
 
 - 直接変更を禁止したブランチへの merge、commit、cherry-pick、push、pull。および `gh pr merge`。
-- 直接コミット型のブランチ（releaseflow の `release/*` など）への強制 push。作業ブランチの強制 push は拒否しない。
+- 直接コミット型のブランチ（`pr: none` の `release/*` など）への強制 push。作業ブランチの強制 push は拒否しない。
 - 設定に反するブランチの作成。たとえば `main` から切るブランチには `feature/*` などの対応する名前が必要で、直接コミット型のブランチは切り出し元からのみ作成できる。
 
 作業ブランチどうしのマージと、作業ブランチからの分岐は拒否しない。

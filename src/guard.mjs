@@ -114,7 +114,7 @@ function isFastForwardSelf(sub, args, branch) {
 }
 
 function isUpstreamSync(sub, args, branch, cfg, ctx) {
-  const upper = cfg.branches[branch]?.parent;
+  const upper = resolveBranch(cfg, branch)?.parent;
   if (!upper) return false;
   const pos = positional(args);
   if (sub === "merge") {

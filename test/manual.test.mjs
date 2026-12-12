@@ -103,3 +103,21 @@ test("宛先が複数ある枝は、すべての宛先へ合流し、表と説�
   assert.ok(m.includes("| `release/*` | 可 | `develop`（PR の宛先: `main`、`develop`） | 必ず作る |"));
   assert.ok(m.includes("- `hotfix/*`: `main` から切り、PR の宛先は `main`、`develop`\n"));
 });
+
+test("cgflow: feature は develop / hotfix の例から分岐して合流し、表と説明に親の指定方法が出る", () => {
+  const c = parseConfig(TEMPLATES.cgflow);
+  const g = gitGraph(c);
+  assert.ok(g.indexOf('merge "feature/001/example"') < g.indexOf('merge "develop/001"'));
+  assert.match(g, /merge "feature\/002\/example"/);
+  const m = manual(c);
+  assert.ok(m.includes("| `feature/*` | 可 | `develop/*` / `hotfix/*` | 必ず作る |"));
+  assert.ok(m.includes("| `develop/*` | 不可 | `main` | 必ず作る |"));
+  assert.ok(m.includes("名前は `feature/<ID>/<名前>`"));
+  assert.ok(manual(c, "en").includes("Name it `feature/<id>/<name>`"));
+});
+
+test("gitflow: develop から main への合流は描かず、release は main → develop の順に合流する", () => {
+  const g = gitGraph(parseConfig(TEMPLATES.gitflow));
+  assert.doesNotMatch(g, /merge "develop"/);
+  assert.match(g, /checkout "main"\n  merge "release\/example" tag: "PR"\n  checkout "develop"\n  merge "release\/example"/);
+});

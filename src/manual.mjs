@@ -31,20 +31,33 @@ export function gitGraph(cfg) {
   const roots = entries.filter((e) => !e.pattern && !e.parent).map((e) => e.key);
   const children = (b, pattern) => entries.filter((e) => e.parent === b && e.pattern === pattern);
   const lines = [`%%{init: ${JSON.stringify(initConfig(roots[0]))}}%%`, "gitGraph", "  commit"];
+  // パターンを親に持つ枝（feature/* など）がある親は、例の名前に ID（001 など）を使う
+  const nestedOf = (p) => entries.filter((e) => e.nested && e.parents.includes(p.key));
+  let ids = 0;
   const example = (e) => {
     // パターンの例: 親から分岐し、コミットを重ねる。PR を作るものは親へ戻す
-    const w = `${e.prefix}example`;
-    lines.push(`  checkout ${q(e.parent)}`, `  branch ${q(w)}`, `  checkout ${q(w)}`, "  commit", "  commit");
+    const children = nestedOf(e);
+    const id = children.length ? String(++ids).padStart(3, "0") : "example";
+    const w = `${e.prefix}${id}`;
+    lines.push(`  checkout ${q(e.parent)}`, `  branch ${q(w)}`, `  checkout ${q(w)}`, "  commit");
+    for (const c of children) {
+      const cw = `${c.prefix}${id}/example`;
+      lines.push(`  branch ${q(cw)}`, `  checkout ${q(cw)}`, "  commit", `  checkout ${q(w)}`);
+      if (c.pr !== "none") lines.push(`  merge ${q(cw)} tag: "PR"`);
+    }
+    if (!children.length) lines.push("  commit");
     if (e.pr !== "none") merge(e, w);
   };
   const later = [];
+  const made = (b) => b === roots[0] || lines.includes(`  branch ${q(b)}`);
   const merge = (e, name) => {
-    for (const t of e.target) (t === e.parent ? lines : later).push(`  checkout ${q(t)}`, `  merge ${q(name)} tag: "PR"`);
+    // 宛先がまだ図に無いときだけ、後回しにする
+    for (const t of e.target) (made(t) ? lines : later).push(`  checkout ${q(t)}`, `  merge ${q(name)} tag: "PR"`);
   };
   const walk = (e) => {
     if (e.parent) lines.push(`  checkout ${q(e.parent)}`, `  branch ${q(e.key)}`, `  checkout ${q(e.key)}`, "  commit");
     for (const c of children(e.key, false)) walk(c);
-    for (const c of children(e.key, true)) example(c);
+    for (const c of children(e.key, true)) example(c); // パターンを親に持つ枝は、親の例の中で描く
     if (e.parent && e.pr !== "none") merge(e, e.key);
   };
   for (const r of roots) walk(cfg.branches[r]); // 他の軸も主線へは戻さない（親がないため）
@@ -67,7 +80,7 @@ const TEXT = {
     allowed: "可", denied: "不可",
     name: "<名前>", branchName: "<ブランチ名>", parent: "<親>", branch: "<ブランチ>",
     startShort: (sample, other) => `   - \`<名前>\` は \`${sample}\` として扱います（設定の \`default\`）。${other ? `別の種類は完全名で指定します（例: \`start ${other}<名前>\`）。` : ""}`,
-    startFull: "   - ブランチ名は完全名（例: `release/v1`）で指定します。",
+    startFull: (ex) => `   - ブランチ名は完全名（例: \`${ex}\`）で指定します。`,
     mergeSection: (list) => `
 ## 親の変更を取り込む
 
@@ -82,6 +95,13 @@ const TEXT = {
 この操作だけは、フックが許可します（親の取り込みだけを含む場合に限ります）。
 `,
     target: (ts) => `（PR の宛先: ${ts.map((t) => `\`${t}\``).join("、")}）`,
+    nestedSection: (list) => `
+## 親を名前で指定するブランチ
+
+${list.map((e) => `\`${e.key}\` は ${e.parents.map((p) => `\`${p.replace("*", "<ID>")}\``).join(" または ")} から切ります。名前は \`${e.prefix}<ID>/<名前>\` とし、同じ ID の親へ PR を出します。`).join("")}
+
+先に親を \`start\` で作成します（作成と同時に push されます）。親には直接コミットしません。子の PR をすべてマージしたら、親で \`finish\` を実行して PR を作ります。
+`,
     splitSection: (list) => `
 ## PR の宛先が切り出し元と異なる、または複数あるブランチ
 
@@ -165,7 +185,7 @@ ${mergeSection}
     allowed: "Allowed", denied: "Not allowed",
     name: "<name>", branchName: "<branch>", parent: "<parent>", branch: "<branch>",
     startShort: (sample, other) => `   - \`<name>\` is treated as \`${sample}\` (the \`default\` in the config).${other ? ` Pass the full name for other kinds (e.g. \`start ${other}<name>\`).` : ""}`,
-    startFull: "   - Pass the full branch name (e.g. `release/v1`).",
+    startFull: (ex) => `   - Pass the full branch name (e.g. \`${ex}\`).`,
     mergeSection: (list) => `
 ## Merging the parent into a branch
 
@@ -180,6 +200,13 @@ To merge the parent into such a branch, do not create a work branch. On that bra
 The hook allows only this operation (and only when the change consists of nothing but merging the parent).
 `,
     target: (ts) => ` (PR targets: ${ts.map((t) => `\`${t}\``).join(", ")})`,
+    nestedSection: (list) => `
+## Branches whose parent is given by name
+
+${list.map((e) => `\`${e.key}\` is cut from ${e.parents.map((p) => `\`${p.replace("*", "<id>")}\``).join(" or ")}. Name it \`${e.prefix}<id>/<name>\`; its PR targets the parent with the same id. `).join("")}
+
+Create the parent with \`start\` first (it is pushed immediately). Do not commit to the parent directly. Once all child PRs are merged, run \`finish\` on the parent to open its PR.
+`,
     splitSection: (list) => `
 ## Branches with other or multiple PR targets
 
@@ -269,21 +296,22 @@ export function manual(cfg, lang = "ja", otherHref = null) {
   const rows = entries
     .map((e) => {
       const name = `\`${e.key}\`${e.key === cfg.default ? t.defaultTag : ""}`;
-      return `| ${name} | ${e.protected ? t.denied : t.allowed} | ${e.parent ? `\`${e.parent}\`` : "-"}${differs(e) ? t.target(e.target) : ""} | ${e.protected ? "-" : t.prLabel[e.pr]} |`;
+      return `| ${name} | ${e.protected ? t.denied : t.allowed} | ${e.parents.length ? e.parents.map((p) => `\`${p}\``).join(" / ") : "-"}${differs(e) ? t.target(e.target) : ""} | ${e.protected && !e.pattern ? "-" : t.prLabel[e.pr]} |`;
     })
     .join("\n");
   const short = cfg.default ? cfg.branches[cfg.default] : null;
-  const other = entries.find((e) => e.pattern && e.key !== cfg.default); // 別の種類の例（start に完全名で渡す）
+  const other = entries.find((e) => e.pattern && !e.nested && e.key !== cfg.default); // 別の種類の例（start に完全名で渡す）
   const sample = short ? `${short.prefix}${t.name}` : t.branchName;
   const wtDir = `.worktree/${sample.replace(/\//g, "-")}`; // worktree のディレクトリ名: ブランチ名の / を - にする
   const merged = entries.filter((e) => e.protected && e.parent);
   const split = entries.filter(differs);
+  const nested = entries.filter((e) => e.nested);
   const text = t.body({
-    startLine: short ? t.startShort(sample, other?.prefix) : t.startFull,
+    startLine: short ? t.startShort(sample, other?.prefix) : t.startFull(`${entries.find((e) => e.pattern)?.prefix ?? ""}v1`),
     wtDir,
     rows,
     graph: gitGraph(cfg),
-    mergeSection: (split.length ? t.splitSection(split) : "") + (merged.length ? t.mergeSection(merged) : "") + (entries.some((e) => e.protected) ? t.syncSection : ""),
+    mergeSection: (nested.length ? t.nestedSection(nested) : "") + (split.length ? t.splitSection(split) : "") + (merged.length ? t.mergeSection(merged) : "") + (entries.some((e) => e.protected) ? t.syncSection : ""),
   });
   return otherHref ? `${t.switcher(otherHref)}\n\n${text}` : text;
 }

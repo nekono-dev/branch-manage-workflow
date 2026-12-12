@@ -6,7 +6,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, w
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
-import { DEFAULT_MANUAL_FILE, DEFAULT_TEMPLATE, TEMPLATES, loadConfig, resolveBranch } from "./config.mjs";
+import { DEFAULT_MANUAL_FILE, DEFAULT_TEMPLATE, TEMPLATES, loadConfig, parentCandidates, resolveBranch } from "./config.mjs";
 import { addHook, addPermission } from "./install.mjs";
 import { LANGS, manual, manualFiles } from "./manual.mjs";
 
@@ -72,6 +72,21 @@ function checkedOutAt(branch, root) {
   return "";
 }
 
+// ブランチの実際の親。パターン型の親は名前の ID で決まる（feature/001/api → develop/001）。origin にあるものを正とする
+function parentOf(entry, branch) {
+  if (!entry.nested) return entry.parent;
+  const candidates = parentCandidates(cfg, entry, branch);
+  if (!candidates.length) die(`name it ${entry.prefix}<id>/<name>; the parent is ${entry.parents.map((p) => p.replace("*", "<id>")).join(" or ")}`);
+  const found = candidates.filter((c) => {
+    const r = spawnSync("git", ["ls-remote", "--exit-code", "--heads", "origin", c], { cwd: gitRoot(), encoding: "utf8" });
+    if (r.status !== 0 && r.status !== 2) die(`cannot reach origin to look up ${c}; ${(r.stderr || "").trim()}`);
+    return r.status === 0;
+  });
+  if (found.length > 1) die(`ambiguous parent for ${branch}: ${found.join(", ")} both exist`);
+  if (!found.length) die(`no parent for ${branch} on origin; start ${candidates.join(" or ")} first`);
+  return found[0];
+}
+
 // 作業場所を用意する: ブランチがあれば開き（再開）、なければ親から新規に切る。出力は created / resumed
 function start(args) {
   const root = gitRoot();
@@ -80,7 +95,7 @@ function start(args) {
   if (!name) die("usage: bmw start <name|branch>");
   const branch = branchNameOf(name);
   const entry = resolveBranch(cfg, branch);
-  if (entry.protected) die(`${branch} is protected; start a branch cut from it (${Object.values(cfg.branches).filter((e) => e.parent === branch).map((e) => e.key).join(", ") || "none configured"})`);
+  if (entry.protected && !entry.pattern) die(`${branch} is protected; start a branch cut from it (${Object.values(cfg.branches).filter((e) => e.parent === branch).map((e) => e.key).join(", ") || "none configured"})`);
   const ok = (a, cwd = root) => { try { run("git", a, { cwd, stdio: "pipe" }); return true; } catch { return false; } };
   // 正本はリモート。存在確認は ls-remote で行い、「無い」と「通信できない」を区別する（後者を「無い」と誤判定して親から作り直すと履歴が分岐するため）
   const ls = spawnSync("git", ["ls-remote", "--exit-code", "--heads", "origin", branch], { cwd: root, encoding: "utf8" });
@@ -101,10 +116,10 @@ function start(args) {
   if (existsSync(dir)) die(`already exists: ${dir}`);
   const local = ok(["rev-parse", "--verify", "-q", `refs/heads/${branch}`]);
   // 親の参照: origin の最新を優先し、取れなければローカルの親（警告する）
-  const parentRef = () => {
-    if (ok(["fetch", "origin", entry.parent])) return `origin/${entry.parent}`;
-    console.error(`warning: failed to fetch origin/${entry.parent}; using local ${entry.parent}`);
-    return entry.parent;
+  const parentRef = (parent) => {
+    if (ok(["fetch", "origin", parent])) return `origin/${parent}`;
+    console.error(`warning: failed to fetch origin/${parent}; using local ${parent}`);
+    return parent;
   };
   let state;
   if (remote) {
@@ -117,16 +132,19 @@ function start(args) {
     state = "resumed";
   } else {
     // リモートに無い: 親の最新 HEAD から作る。親のない固定名は作れない
-    if (!entry.pattern || !entry.parent) die(`branch ${branch} does not exist and cannot be created (no parent)`);
-    const base = parentRef();
+    if (!entry.pattern) die(`branch ${branch} does not exist and cannot be created (no parent)`);
+    const parent = parentOf(entry, branch);
+    const base = parentRef(parent);
     if (local) {
       // 親に無い独自コミットを持つローカルは未 push の作業とみなして止める。無ければ残骸なので消して作り直す
       const own = Number(run("git", ["rev-list", "--count", branch, `^${base}`], { cwd: root }));
-      if (own > 0) die(`local ${branch} has ${own} commit(s) not in ${entry.parent} and origin has no ${branch}; push it (git push -u origin ${branch}) or delete it (git branch -D ${branch}) first`);
+      if (own > 0) die(`local ${branch} has ${own} commit(s) not in ${parent} and origin has no ${branch}; push it (git push -u origin ${branch}) or delete it (git branch -D ${branch}) first`);
       run("git", ["branch", "-D", branch], { cwd: root });
     }
     run("git", ["worktree", "add", "-b", branch, dir, base], { cwd: root });
-    state = `created from ${entry.parent}`;
+    // 保護されたパターン（develop/* など）は直接 commit しないので、子を切れるようにすぐ push する
+    if (entry.protected) run("git", ["push", "-u", "origin", branch], { cwd: dir });
+    state = `created from ${parent}`;
   }
   console.error(`${state === "resumed" ? "resumed" : "created"}: ${branch}${state === "resumed" ? "" : ` (${state.slice(8)})`}`);
   const copied = copyIgnored(dir);
@@ -161,15 +179,16 @@ function finish(args) {
   const branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd });
   const entry = resolveBranch(cfg, branch);
   if (!entry) die(`branch ${branch} matches no entry of branches (${Object.keys(cfg.branches).join(", ")})`);
-  if (entry.protected) die(`${branch} is protected; there is nothing to finish`);
+  if (entry.protected && !entry.pattern) die(`${branch} is protected; there is nothing to finish`);
   if (flags.has("--pr") && flags.has("--no-pr")) die("--pr and --no-pr conflict");
   if (flags.has("--no-pr") && entry.pr === "required") die(`${entry.key} requires a PR; --no-pr is not allowed`);
   if (flags.has("--pr") && entry.pr === "none") die(`${entry.key} does not create PRs (pr: none)`);
   const doPr = entry.pr === "required" || (entry.pr === "optional" && flags.has("--pr"));
-  if (doPr && !entry.target.length) die(`${entry.key} has no parent to open a PR against`);
+  const targets = !doPr ? [] : entry.nested ? [parentOf(entry, branch)] : entry.target;
+  if (doPr && !targets.length) die(`${entry.key} has no parent to open a PR against`);
   if (run("git", ["status", "--porcelain"], { cwd })) die("uncommitted changes");
   run("git", ["push", "-u", "origin", branch], { cwd });
-  if (doPr) openPrs(entry.target, branch, cwd);
+  if (doPr) openPrs(targets, branch, cwd);
   else console.error(`pushed: ${branch} (no PR)`);
   // .worktree 配下の作業場所だけ片付ける（メインの作業コピーや他の場所は残す）。
   // 片付けた場合は、push 済み（origin と同じ位置）のローカルブランチも消す。再開は常にリモートから行う

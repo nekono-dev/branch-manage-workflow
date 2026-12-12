@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseConfig } from "../src/config.mjs";
+import { TEMPLATES, parseConfig } from "../src/config.mjs";
 import { judge } from "../src/guard.mjs";
 
 // main / develop は保護。dev/* は develop、fix/* と release/* は main から切る
@@ -145,4 +145,12 @@ test("protected の既定は false なので、保護しない設定なら固定
   assert.equal(judge("git push origin develop", "dev/x", cfg), null);
   assert.ok(judge("git push --force origin develop", "dev/x", cfg)); // 直接コミット型への強制 push は拒否
   assert.ok(judge("git commit -m x", "main", cfg));
+});
+
+test("cgflow: develop/<ID> への直接の commit・push は拒否し、main の取り込みは許可する", () => {
+  const c = parseConfig(TEMPLATES.cgflow);
+  assert.ok(judge("git commit -m x", "develop/001", c));
+  assert.ok(judge("git push origin develop/001", "feature/001/a", c));
+  assert.equal(judge("git commit -m x", "feature/001/a", c), null);
+  assert.equal(judge("git merge origin/main", "develop/001", c), null);
 });

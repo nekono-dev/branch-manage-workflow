@@ -14,7 +14,7 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 |---|---|---|
 | A（標準） | `gitflow` | `main`、`develop`、`feature/*`、`release/*`、`hotfix/*` |
 | B | `oneflow` | `main`、`feature/*` |
-| C | `releaseflow` | `main`、`feature/*`、`release/*` |
+| C | `cgflow` | `main`、`develop/*`、`feature/*`、`hotfix/*` |
 
 `branches` のキーは、固定のブランチ名（`main`）か、末尾が `/*` のパターン（`feature/*`）である。パターンは、その形の名前を持つすべてのブランチに適用される。
 
@@ -25,7 +25,7 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
   "default": "feature/*",
   "branches": {
     "main":      { "protected": true },
-    "develop":   { "parent": "main", "protected": true },
+    "develop":   { "parent": "main", "protected": true, "pr": "none" },
     "feature/*": { "parent": "develop" },
     "release/*": { "parent": "develop", "target": ["main", "develop"] },
     "hotfix/*":  { "parent": "main", "target": ["main", "develop"] }
@@ -53,20 +53,31 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 
 `feature/*` を `main` から切り、PR で `main` に取り込む。長期間維持するブランチは `main` のみである。
 
-### 1.3 パターンC: releaseflow
+### 1.3 パターンC: cgflow（Clean-history Gitflow）
 
 ```json
 {
-  "default": "feature/*",
   "branches": {
-    "main":      { "protected": true },
-    "feature/*": { "parent": "main" },
-    "release/*": { "parent": "main", "pr": "none" }
+    "main":       { "protected": true },
+    "develop/*":  { "parent": "main", "protected": true },
+    "hotfix/*":   { "parent": "main", "protected": true },
+    "feature/*":  { "parent": ["develop/*", "hotfix/*"] }
   }
 }
 ```
 
-`feature/*` は oneflow と同じである。`release/*` は版ごとに `main` から切り、直接コミットして、`main` には戻さない。修正版の `release/v0.1.1` を出す場合は、新しいブランチを作らず、`release/v0.1` にコミットしてタグを打つ。
+`develop/*` は長寿ブランチではなく、親タスクごとに作り、複数の `feature/*` をまとめて `main` に取り込んだら捨てるブランチである。緊急の修正では、`develop/*` の代わりに `hotfix/*` を使う。
+
+`feature/*` の名前は `feature/<ID>/<名前>` とする。`<ID>` が同じ `develop/<ID>` または `hotfix/<ID>` が親になる。両方が存在する場合はエラーになる。
+
+作業は次の順で進める。
+
+1. `start develop/001` で親を作成する（同時に push される）。
+2. `start feature/001/api` で作業し、`finish` で `develop/001` への PR を作成する。
+3. PR をスカッシュマージする。
+4. すべての `feature/*` を取り込んだら、`finish develop/001` で `main` への PR を作成し、通常のマージで取り込む。
+
+マージ方法は本ツールの管理外であり、GitHub でマージする人が選ぶ。
 
 ## 2. ブランチごとの項目
 
@@ -74,9 +85,9 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 
 | 項目 | 意味 | 省略時の値 |
 |---|---|---|
-| `parent` | 切り出し元のブランチ | なし（根のブランチには指定しない） |
+| `parent` | 切り出し元のブランチ。固定名のほか、パターンまたはパターンのリストも指定できる（パターンC） | なし（根のブランチには指定しない） |
 | `target` | `finish` で作成する PR の宛先のリスト（`["main", "develop"]`） | `parent` のみ |
-| `protected` | 直接の commit・merge・cherry-pick・push を禁止する | `false` |
+| `protected` | 直接の commit・merge・cherry-pick・push を禁止する。固定名のブランチは `finish` もできない。パターンは `finish` で PR を作成できる | `false` |
 | `pr` | `finish` で PR を作成するか。`required`（必ず作成）、`optional`（`--pr` を指定した場合のみ作成）、`none`（作成せず push のみ） | `required` |
 
 ### 2.1 複数の宛先
@@ -110,8 +121,8 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 
 次の設定は、読み込み時にエラーになる。
 
-- パターンに `parent` がない。`parent` が `branches` にない名前やパターンを指している。`parent` が循環している。
+- パターンに `parent` がない。`parent` が `branches` にない名前を指している。`parent` が循環している。\n- 固定名のブランチがパターンを `parent` にしている。`parent` のリストに固定名が含まれる。パターンを `parent` にしたブランチに `target` を指定している。
 - パターンどうしが重なる（`a/*` と `a/b/*`）。固定の名前がパターンに該当する（`feature/*` と `feature/x`）。
 - `target` がリストでない、空である、重複がある。`branches` にない名前やパターン、自分自身を含む。`pr: none` のブランチに指定している。
-- 直接コミット型のブランチ（`protected` でなく、`pr` が `required` でないもの。パターンC の `release/*`）を、別の直接コミット型から切る。PR を必須とする作業ブランチは、どのブランチからでも切れる。
+- 直接コミット型のブランチ（`protected` でなく、`pr` が `required` でないもの。`pr: none` の `release/*`）を、別の直接コミット型から切る。PR を必須とする作業ブランチは、どのブランチからでも切れる。
 - 旧形式の項目（`bases`、`defaultBase`、最上位の `prefix`）が残っている。

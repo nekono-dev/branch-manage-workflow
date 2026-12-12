@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { TEMPLATES } from "../src/config.mjs";
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/bmw.mjs");
 const git = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -208,4 +209,35 @@ exit 0
   assert.equal(r2.status, 0, r2.stderr);
   assert.equal(r2.stdout.trim(), r1.stdout.trim());
   assert.equal(creates().length, 2);
+});
+
+test("cgflow: develop/<ID> は作成と同時に push し、feature/<ID>/* はそこから切ってそこへ PR を作る", () => {
+  const { repo, origin, bmw } = setup(TEMPLATES.cgflow);
+  const bin = mkdtempSync(path.join(tmpdir(), "bmw-gh-"));
+  const log = path.join(bin, "gh.log");
+  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\necho "$*" >> "${log}"\n[ "$2" = create ] && echo "https://example.invalid/pr/$4"\nexit 0\n`, { mode: 0o755 });
+  const finish = (b) => spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "finish", b], { cwd: repo, encoding: "utf8", env: { ...GIT_ENV, PATH: `${bin}:${process.env.PATH}` } });
+
+  assert.match(bmw("start", "feature/api").stderr, /name it feature\/<id>\/<name>/);
+  assert.match(bmw("start", "feature/001/api").stderr, /start develop\/001 or hotfix\/001 first/);
+  const d = bmw("start", "develop/001");
+  assert.equal(d.status, 0, d.stderr);
+  assert.ok(git(origin, "branch", "--list", "develop/001"));
+
+  const f = bmw("start", "feature/001/api");
+  assert.match(f.stderr, /created: feature\/001\/api \(from develop\/001\)/);
+  const dir = f.stdout.trim();
+  writeFileSync(path.join(dir, "a.txt"), "a");
+  execFileSync("sh", ["-c", "git add a.txt && git commit -qm a"], { cwd: dir, env: GIT_ENV });
+  const r = finish("feature/001/api");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "https://example.invalid/pr/develop/001");
+
+  // 保護されたパターンも finish できる。取り込むコミットが無いうちは PR を作らない
+  const r2 = finish("develop/001");
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.match(r2.stderr, /skipped: no commits to merge into main/);
+
+  bmw("start", "hotfix/001");
+  assert.match(bmw("start", "feature/001/other").stderr, /ambiguous parent/);
 });
