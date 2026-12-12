@@ -154,3 +154,24 @@ test("cgflow: develop/<ID> への直接の commit・push は拒否し、main の
   assert.equal(judge("git commit -m x", "feature/001/a", c), null);
   assert.equal(judge("git merge origin/main", "develop/001", c), null);
 });
+
+test("親がパターンの枝は、名前に合う親か同じ ID の兄弟からしか作れない", () => {
+  const c = parseConfig(TEMPLATES.cgflow);
+  const ok = [
+    ["git checkout -b feature/001/a", "develop/001"],
+    ["git checkout -b feature/blog/admin/a", "develop/blog/admin"],
+    ["git switch -c feature/fix-x/a", "hotfix/fix-x"],
+    ["git branch feature/001/a origin/develop/001", "main"],
+    ["git checkout -b feature/001/b", "feature/001/a"],
+    ["git worktree add -b feature/001/a .worktree/x develop/001", "main"],
+  ];
+  for (const [cmd, on] of ok) assert.equal(judge(cmd, on, c), null, `${on}: ${cmd}`);
+  const ng = [
+    ["git checkout -b feature/api", "develop/001", /name it feature\/<id>\/<name>/],
+    ["git checkout -b feature/002/x", "develop/001", /must be cut from develop\/002 or hotfix\/002/],
+    ["git checkout -b feature/001/x", "main", /not main/],
+    ["git checkout -b feature/001/x", "feature/002/a", /must be cut from/],
+    ["git branch feature/001/x HEAD~1", "develop/001", /must be cut from/],
+  ];
+  for (const [cmd, on, why] of ng) assert.match(judge(cmd, on, c) ?? "", why, `${on}: ${cmd}`);
+});

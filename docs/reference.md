@@ -59,6 +59,7 @@ node .branch-manage-workflow/bmw.mjs finish [名前] [--pr|--no-pr]
 
 - 直接変更を禁止したブランチへの merge、commit、cherry-pick、push、pull。および `gh pr merge`。
 - 直接コミット型のブランチ（`pr: none` の `release/*` など）への強制 push。作業ブランチの強制 push は拒否しない。
+- 親をパターンにしたブランチ（cgflow の `feature/*`）で、名前が `<接頭辞><ID>/<名前>` でないもの、または親か同じ `<ID>` のブランチ以外から切るもの。
 - 設定に反するブランチの作成。たとえば `main` から切るブランチには `feature/*` などの対応する名前が必要で、直接コミット型のブランチは切り出し元からのみ作成できる。
 
 作業ブランチどうしのマージと、作業ブランチからの分岐は拒否しない。

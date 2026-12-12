@@ -241,3 +241,10 @@ test("cgflow: develop/<ID> は作成と同時に push し、feature/<ID>/* は�
   bmw("start", "hotfix/001");
   assert.match(bmw("start", "feature/001/other").stderr, /ambiguous parent/);
 });
+
+test("cgflow: 親の ID は数字以外や \"/\" を含む文字列でもよい", () => {
+  const { bmw } = setup(TEMPLATES.cgflow);
+  assert.equal(bmw("start", "develop/blog/admin").status, 0);
+  const r = bmw("start", "feature/blog/admin/api");
+  assert.match(r.stderr, /created: feature\/blog\/admin\/api \(from develop\/blog\/admin\)/);
+});

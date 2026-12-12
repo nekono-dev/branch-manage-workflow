@@ -6,7 +6,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, w
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
-import { DEFAULT_MANUAL_FILE, DEFAULT_TEMPLATE, TEMPLATES, loadConfig, parentCandidates, resolveBranch } from "./config.mjs";
+import { DEFAULT_MANUAL_FILE, DEFAULT_TEMPLATE, TEMPLATES, loadConfig, nestedNameRule, parentCandidates, resolveBranch } from "./config.mjs";
 import { addHook, addPermission } from "./install.mjs";
 import { LANGS, manual, manualFiles } from "./manual.mjs";
 
@@ -72,13 +72,13 @@ function checkedOutAt(branch, root) {
   return "";
 }
 
-// ブランチの実際の親。パターン型の親は名前の ID で決まる（feature/001/api → develop/001）。origin にあるものを正とする
+// ブランチの実際の親。パターン型の親は名前の ID で決まる（feature/blog/api → develop/blog）。origin にあるものを正とする
 function parentOf(entry, branch) {
   if (!entry.nested) return entry.parent;
   const candidates = parentCandidates(cfg, entry, branch);
-  if (!candidates.length) die(`name it ${entry.prefix}<id>/<name>; the parent is ${entry.parents.map((p) => p.replace("*", "<id>")).join(" or ")}`);
+  if (!candidates.length) die(nestedNameRule(entry));
   const found = candidates.filter((c) => {
-    const r = spawnSync("git", ["ls-remote", "--exit-code", "--heads", "origin", c], { cwd: gitRoot(), encoding: "utf8" });
+    const r = spawnSync("git", ["ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${c}`], { cwd: gitRoot(), encoding: "utf8" });
     if (r.status !== 0 && r.status !== 2) die(`cannot reach origin to look up ${c}; ${(r.stderr || "").trim()}`);
     return r.status === 0;
   });

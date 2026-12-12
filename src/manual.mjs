@@ -117,7 +117,7 @@ const TEXT = {
     nestedSection: (list) => `
 ## 親を名前で指定するブランチ
 
-${list.map((e) => `\`${e.key}\` は ${e.parents.map((p) => `\`${p.replace("*", "<ID>")}\``).join(" または ")} から切ります。名前は \`${e.prefix}<ID>/<名前>\` とし、同じ ID の親へ PR を出します。`).join("")}
+${list.map((e) => `\`${e.key}\` は ${e.parents.map((p) => `\`${p.replace("*", "<ID>")}\``).join(" または ")} から切ります。名前は \`${e.prefix}<ID>/<名前>\` とし、同じ ID の親へ PR を出します。`).join("")}<ID> は親の \`*\` に当たる部分で、数字に限らず任意の文字列を使えます（\`/\` も含められます）。
 
 先に親を \`start\` で作成します（作成と同時に push されます）。親には直接コミットしません。子の PR をすべてマージしたら、親で \`finish\` を実行して PR を作ります。
 `,
@@ -222,7 +222,7 @@ The hook allows only this operation (and only when the change consists of nothin
     nestedSection: (list) => `
 ## Branches whose parent is given by name
 
-${list.map((e) => `\`${e.key}\` is cut from ${e.parents.map((p) => `\`${p.replace("*", "<id>")}\``).join(" or ")}. Name it \`${e.prefix}<id>/<name>\`; its PR targets the parent with the same id. `).join("")}
+${list.map((e) => `\`${e.key}\` is cut from ${e.parents.map((p) => `\`${p.replace("*", "<id>")}\``).join(" or ")}. Name it \`${e.prefix}<id>/<name>\`; its PR targets the parent with the same id. `).join("")}The id is the \`*\` part of the parent: any string, not only digits (it may contain \`/\`).
 
 Create the parent with \`start\` first (it is pushed immediately). Do not commit to the parent directly. Once all child PRs are merged, run \`finish\` on the parent to open its PR.
 `,

@@ -1,6 +1,6 @@
 // PreToolUse 用の判定ロジック（純粋関数）。入出力は持たない。
 // 保護ブランチへの直接マージ・コミット・push、および設定に反するブランチ作成を招くコマンドを検出し、拒否理由を返す。
-import { isDirectType, resolveBranch } from "./config.mjs";
+import { isDirectType, nestedNameRule, parentCandidates, resolveBranch } from "./config.mjs";
 
 // コマンド文字列を ; && || | 改行で分割する（引用符内は考慮しない簡易実装）
 const splitSegments = (cmd) => cmd.split(/&&|\|\||[;|\n]/).map((s) => s.trim()).filter(Boolean);
@@ -65,10 +65,18 @@ const normalizeRef = (r) => r.replace(/^refs\/(heads|remotes\/origin)\//, "").re
 // ブランチ作成の規則:
 //  - 固定名のブランチ（main 等）から切るなら、名前はその親を持つ設定（dev/* 等）に一致しなければならない
 //  - 直接コミット型のパターン（release/* 等）は、親からしか切れない（作業ブランチ等から切るのは不可）
+//  - 親がパターンの枝（feature/<ID>/<名前>）は、名前に合う親か、同じ ID の兄弟の枝からしか切れない
 function checkCreation(created, branch, cfg) {
   const startName = created.start && created.start !== "HEAD" ? normalizeRef(created.start) : branch;
   const startEntry = cfg.branches[startName]; // 固定名でなければ undefined（作業ブランチ等から切るのは原則自由）
   const entry = resolveBranch(cfg, created.name);
+  if (entry?.nested) {
+    const candidates = parentCandidates(cfg, entry, created.name);
+    if (!candidates.length) return `branch "${created.name}": ${nestedNameRule(entry)}`;
+    const sibling = resolveBranch(cfg, startName) === entry && parentCandidates(cfg, entry, startName).some((c) => candidates.includes(c));
+    if (candidates.includes(startName) || sibling) return null;
+    return `branch "${created.name}" must be cut from ${candidates.join(" or ")}, not ${startName || "a detached HEAD"}`;
+  }
   if (startEntry) {
     if (entry?.parent === startName) return null;
     const names = Object.values(cfg.branches).filter((e) => e.parent === startName).map((e) => e.key);

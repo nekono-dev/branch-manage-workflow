@@ -70,7 +70,9 @@ npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
 
 `develop/*` は長寿ブランチではなく、親タスクごとに作り、複数の `feature/*` をまとめて `main` に取り込んだら捨てるブランチである。緊急の修正では、`develop/*` の代わりに `hotfix/*` を使う。
 
-`feature/*` の名前は `feature/<ID>/<名前>` とする。`<ID>` が同じ `develop/<ID>` または `hotfix/<ID>` が親になる。両方が存在する場合はエラーになる。
+`feature/*` の名前は `feature/<ID>/<名前>` とする。`<ID>` は親の `develop/*`、`hotfix/*` の `*` に当たる部分で、数字に限らず任意の文字列を使える（`/` も含められる）。たとえば `feature/blog/api` の親は、`develop/blog` または `hotfix/blog` である。親の候補が複数存在する場合はエラーになる。
+
+エージェントが `git` で直接ブランチを作る場合も、名前が規則に合わないとき、または親以外から切ろうとしたときは、フックが拒否する。同じ `<ID>` の `feature/*` から切ることはできる。
 
 作業は次の順で進める。
 

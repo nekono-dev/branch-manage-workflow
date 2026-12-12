@@ -35,7 +35,7 @@ export const INITIAL_CONFIG = TEMPLATES[DEFAULT_TEMPLATE];
 // 設定は branches をルートにし、キーは固定名（main）か末尾が /* のパターン（dev/*）。
 // 各ブランチのキーは次の4つだけで、既定値はどのブランチでも同じ（ほかのキーは無視する）。
 //   parent    切り出し元（根のブランチは書かない）。固定名か、パターン（"develop/*"）またはそのリスト。
-//             パターンを指す場合、ブランチ名は <接頭辞><親のID>/<名前>（feature/001/api の親は develop/001）
+//             パターンを指す場合、ブランチ名は <接頭辞><ID>/<名前>（ID は親の "*" に当たる任意の文字列。feature/blog/api の親は develop/blog）
 //   target    finish の PR の宛先のリスト（固定名のみ。省略すると parent だけ）。宛先ごとに PR を1つ作る
 //   protected 直接の commit・merge・push を禁止する（既定 false）。固定名は finish もできない。パターンは start で作成して push し、finish で PR を作れる
 //   pr        finish で PR を作るか（required=必ず / optional=--pr のとき / none=作らない。既定 required）
@@ -51,11 +51,19 @@ export function resolveBranch(cfg, name) {
   return Object.values(cfg.branches).find((e) => e.pattern && name.length > e.prefix.length && name.startsWith(e.prefix)) ?? null;
 }
 
-/** パターン型の親を持つ枝の、親ブランチ名の候補。名前が <接頭辞><ID>/<名前> の形でなければ空 */
+/**
+ * パターン型の親を持つ枝の、親ブランチ名の候補。名前は <接頭辞><ID>/<名前> で、ID は親の "*" に当たる任意の文字列。
+ * ID は "/" を含めるので、区切れる位置すべてを候補にする（どれが親かは、実在するかで決める）。形が合わなければ空
+ */
 export function parentCandidates(cfg, entry, branch) {
-  const [id, ...rest] = branch.slice(entry.prefix.length).split("/");
-  return id && rest.join("/") ? entry.parents.map((p) => cfg.branches[p].prefix + id) : [];
+  const seg = branch.slice(entry.prefix.length).split("/");
+  if (seg.some((s) => !s)) return [];
+  return seg.slice(1).flatMap((_, i) => entry.parents.map((p) => cfg.branches[p].prefix + seg.slice(0, i + 1).join("/")));
 }
+
+/** パターン型の親を持つ枝の名前の規則（エラー表示用） */
+export const nestedNameRule = (entry) =>
+  `name it ${entry.prefix}<id>/<name>, where <id> is the "*" part of its parent ${entry.parents.join(" or ")}`;
 
 const fail = (msg) => {
   throw new Error(`config: ${msg}`);
