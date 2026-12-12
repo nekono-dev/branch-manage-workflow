@@ -2,27 +2,80 @@
 
 ブランチの構成は `.branch-manage-workflow/config.json` で定義する。このファイルは `install` が標準の内容で作成し、既に存在する場合は上書きしない。チームで同じルールを使うため、コミットする。
 
-## 1. 標準の内容
+## 1. 雛形
+
+`install` の `--template` で、次の雛形から選ぶ。省略した場合はパターンAを使う。雛形が使われるのは `config.json` を新しく作成するときだけである。作成後に構成を変える場合は、`config.json` を直接編集する。
+
+```sh
+npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
+```
+
+| パターン | `--template` の値 | ブランチ |
+|---|---|---|
+| A（標準） | `gitflow` | `main`、`develop`、`feature/*`、`release/*`、`hotfix/*` |
+| B | `oneflow` | `main`、`feature/*` |
+| C | `releaseflow` | `main`、`feature/*`、`release/*` |
+
+`branches` のキーは、固定のブランチ名（`main`）か、末尾が `/*` のパターン（`feature/*`）である。パターンは、その形の名前を持つすべてのブランチに適用される。
+
+### 1.1 パターンA: gitflow
 
 ```json
 {
-  "default": "dev/*",
+  "default": "feature/*",
   "branches": {
-    "main":  { "protected": true },
-    "dev/*": { "parent": "main" }
+    "main":      { "protected": true },
+    "develop":   { "parent": "main", "protected": true },
+    "feature/*": { "parent": "develop" },
+    "release/*": { "parent": "develop", "prTarget": "main" },
+    "hotfix/*":  { "parent": "main" }
   }
 }
 ```
 
-`branches` のキーは、固定のブランチ名（`main`）か、末尾が `/*` のパターン（`dev/*`）である。パターンは、その形の名前を持つすべてのブランチに適用される。
+- `feature/*`: `develop` から切り、PR で `develop` に取り込む。
+- `release/*`: `develop` から切り、PR で `main` に取り込む。マージ後、`develop` で `git merge origin/main` を実行して変更を戻し、push する。
+- `hotfix/*`: `main` から切り、PR で `main` に取り込む。`develop` への反映は `release/*` と同じ手順で行う。
+
+`develop` は自動では作成されない。導入後に `main` から作成して push する。
+
+### 1.2 パターンB: oneflow
+
+```json
+{
+  "default": "feature/*",
+  "branches": {
+    "main":      { "protected": true },
+    "feature/*": { "parent": "main" }
+  }
+}
+```
+
+`feature/*` を `main` から切り、PR で `main` に取り込む。長期間維持するブランチは `main` のみである。
+
+### 1.3 パターンC: releaseflow
+
+```json
+{
+  "default": "feature/*",
+  "branches": {
+    "main":      { "protected": true },
+    "feature/*": { "parent": "main" },
+    "release/*": { "parent": "main", "pr": "none" }
+  }
+}
+```
+
+`feature/*` は oneflow と同じである。`release/*` は版ごとに `main` から切り、直接コミットして、`main` には戻さない。修正版の `release/v0.1.1` を出す場合は、新しいブランチを作らず、`release/v0.1` にコミットしてタグを打つ。
 
 ## 2. ブランチごとの項目
 
-指定できる項目は次の3つである。省略時の値は、どのブランチでも同じである。
+指定できる項目は次の4つである。省略時の値は、どのブランチでも同じである。
 
 | 項目 | 意味 | 省略時の値 |
 |---|---|---|
-| `parent` | 切り出し元のブランチ。PR の宛先を兼ねる | なし（根のブランチには指定しない） |
+| `parent` | 切り出し元のブランチ | なし（根のブランチには指定しない） |
+| `prTarget` | `finish` で作成する PR の宛先 | `parent` と同じ |
 | `protected` | 直接の commit・merge・cherry-pick・push を禁止する | `false` |
 | `pr` | `finish` で PR を作成するか。`required`（必ず作成）、`optional`（`--pr` を指定した場合のみ作成）、`none`（作成せず push のみ） | `required` |
 
@@ -37,24 +90,7 @@
 
 ## 4. 構成の変更例
 
-次の例は、統合用の `develop`、緊急修正用の `fix/*`、版ごとの `release/*` を追加した構成である。
-
-```json
-{
-  "default": "dev/*",
-  "branches": {
-    "main":      { "protected": true },
-    "develop":   { "parent": "main", "protected": true },
-    "dev/*":     { "parent": "develop" },
-    "fix/*":     { "parent": "main" },
-    "release/*": { "parent": "main", "pr": "none" }
-  }
-}
-```
-
-`release/*` は `main` から切り、`main` には戻さない。作業ブランチを経由せず、直接コミットする。修正版の `release/v0.1.1` を出す場合は、新しいブランチを作らず、`release/v0.1` にコミットしてタグを打つ。
-
-`develop` への直接コミットを許可し、`main` への PR を必要な場合のみ作成するには、`"develop": { "parent": "main", "pr": "optional" }` と指定する。
+`develop` への直接コミットを許可し、`main` への PR を必要な場合のみ作成するには、`"develop": { "parent": "main", "pr": "optional" }` と指定する（`protected` は指定しない）。
 
 ## 5. 変更の反映
 
@@ -65,6 +101,7 @@
 次の設定は、読み込み時にエラーになる。
 
 - パターンに `parent` がない。`parent` が `branches` にない名前やパターンを指している。`parent` が循環している。
-- パターンどうしが重なる（`a/*` と `a/b/*`）。固定の名前がパターンに該当する（`dev/*` と `dev/x`）。
-- 直接コミット型のブランチ（`protected` でなく、`pr` が `required` でないもの。上の例の `release/*`）を、別の直接コミット型から切る。PR を必須とする作業ブランチは、どのブランチからでも切れる。
+- パターンどうしが重なる（`a/*` と `a/b/*`）。固定の名前がパターンに該当する（`feature/*` と `feature/x`）。
+- `prTarget` が `branches` にない名前やパターン、自分自身を指している。`pr: none` のブランチに `prTarget` を指定している。
+- 直接コミット型のブランチ（`protected` でなく、`pr` が `required` でないもの。パターンC の `release/*`）を、別の直接コミット型から切る。PR を必須とする作業ブランチは、どのブランチからでも切れる。
 - 旧形式の項目（`bases`、`defaultBase`、最上位の `prefix`）が残っている。

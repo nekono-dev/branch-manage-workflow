@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -164,4 +164,19 @@ test("start: 開いている作業場所で、ローカルとリモートが分�
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /diverged/);
   assert.ok(!existsSync(path.join(dir, "remote.txt")));
+});
+
+test("finish: prTarget のある枝は、切り出し元ではなく指定した宛先へ PR を作る", () => {
+  const { repo, bmw } = setup({ branches: { main: { protected: true }, develop: { parent: "main", protected: true }, "release/*": { parent: "develop", prTarget: "main" } } });
+  git(repo, "push", "-q", "origin", "main:develop");
+  git(repo, "branch", "develop", "main");
+  // gh の代役: 呼び出しの引数を記録し、pr create は URL を返す
+  const bin = mkdtempSync(path.join(tmpdir(), "bmw-gh-"));
+  const log = path.join(bin, "gh.log");
+  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\necho "$*" >> "${log}"\n[ "$2" = create ] && echo https://example.invalid/pr/1\nexit 0\n`, { mode: 0o755 });
+  const dir = bmw("start", "release/v1").stdout.trim();
+  const r = spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "finish", "release/v1"], { cwd: repo, encoding: "utf8", env: { ...GIT_ENV, PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!existsSync(dir));
+  assert.match(readFileSync(log, "utf8"), /pr create --base main --head release\/v1/);
 });

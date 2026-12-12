@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,21 +7,21 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const BMW = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/bmw.mjs");
-const install = (repo) => execFileSync("node", [BMW, "install", repo], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const install = (repo, ...a) => execFileSync("node", [BMW, "install", repo, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 test("install でマニュアルが生成され、再実行で設定の変更が反映される", () => {
   const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
-  const out = install(repo);
+  const out = install(repo, "--template", "oneflow");
   const manualFile = path.join(repo, "docs/branch-rule_ja.md"); // 日本語版
   const enFile = path.join(repo, "docs/branch-rule.md"); // 英語版
   assert.match(out, /docs\/branch-rule\.md: generated/);
   assert.match(out, /docs\/branch-rule_ja\.md: generated/);
-  assert.match(readFileSync(manualFile, "utf8"), /\| `dev\/\*`（`start` の既定） \| 可 \| `main` \|/);
+  assert.match(readFileSync(manualFile, "utf8"), /\| `feature\/\*`（`start` の既定） \| 可 \| `main` \|/);
   // 英語版と日本語版は、冒頭の切り替えリンクで互いに行き来できる
   assert.ok(readFileSync(manualFile, "utf8").startsWith("**日本語** | [English](branch-rule.md)\n"));
   assert.ok(readFileSync(enFile, "utf8").startsWith("**English** | [日本語](branch-rule_ja.md)\n"));
-  assert.match(readFileSync(enFile, "utf8"), /\| `dev\/\*` \(default for `start`\) \| Allowed \| `main` \| Always \|/);
+  assert.match(readFileSync(enFile, "utf8"), /\| `feature\/\*` \(default for `start`\) \| Allowed \| `main` \| Always \|/);
 
   // 設定を変えて更新（再 install）すると、マニュアルも更新される。config.json は上書きされない
   const cfg = path.join(repo, ".branch-manage-workflow/config.json");
@@ -118,4 +118,24 @@ test("install は finish の許可ルールを Claude Code の設定に追加し
   assert.match(install(repo), /settings\.json permissions: unchanged/);
   const conf = JSON.parse(readFileSync(path.join(repo, ".claude/settings.json"), "utf8"));
   assert.deepEqual(conf.permissions.allow, ["Bash(node .branch-manage-workflow/bmw.mjs finish:*)"]);
+});
+
+test("install の既定は gitflow の雛形で、develop が無ければ作り方を案内する", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const r = spawnSync("node", [BMW, "install", repo], { encoding: "utf8" });
+  assert.match(r.stdout, /created \(template: gitflow\)/);
+  assert.match(r.stderr, /branch develop does not exist/);
+  const conf = JSON.parse(readFileSync(path.join(repo, ".branch-manage-workflow/config.json"), "utf8"));
+  assert.deepEqual(Object.keys(conf.branches), ["main", "develop", "feature/*", "release/*", "hotfix/*"]);
+  assert.match(install(repo, "--template", "oneflow"), /--template ignored/);
+});
+
+test("--no-allow-finish は許可ルールを追加せず、不明な引数は何も書き込まずに止める", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  for (const bad of [["--template", "nope"], ["--template"], ["--typo"]]) assert.equal(spawnSync("node", [BMW, "install", repo, ...bad]).status, 1);
+  assert.ok(!existsSync(path.join(repo, ".branch-manage-workflow")));
+  assert.match(install(repo, "--no-allow-finish"), /permissions: skipped/);
+  assert.equal(JSON.parse(readFileSync(path.join(repo, ".claude/settings.json"), "utf8")).permissions, undefined);
 });

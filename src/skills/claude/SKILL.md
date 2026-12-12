@@ -9,7 +9,7 @@ Command: `node .branch-manage-workflow/bmw.mjs` (no `bmw` on PATH). For this wor
 
 ## 1. Start (from the original checkout)
 `node .branch-manage-workflow/bmw.mjs start <branch>`
-- Read `.branch-manage-workflow/config.json` first. `<branch>` must match a key in `branches` (e.g. `dev/<topic>` for `dev/*`).
+- Read `.branch-manage-workflow/config.json` first. `<branch>` must match a key in `branches` (e.g. `feature/<topic>` for `feature/*`).
 - The last output line is the worktree path.
 - If `start` fails, never edit the original checkout instead. Fix the cause or stop and report.
 - Run `cd <path>` once, as a standalone Bash call. It carries over to later calls.

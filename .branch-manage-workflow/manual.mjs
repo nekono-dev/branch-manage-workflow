@@ -35,16 +35,21 @@ export function gitGraph(cfg) {
     // パターンの例: 親から分岐し、コミットを重ねる。PR を作るものは親へ戻す
     const w = `${e.prefix}example`;
     lines.push(`  checkout ${q(e.parent)}`, `  branch ${q(w)}`, `  checkout ${q(w)}`, "  commit", "  commit");
-    if (e.pr !== "none") lines.push(`  checkout ${q(e.parent)}`, `  merge ${q(w)} tag: "PR"`);
+    if (e.pr !== "none") merge(e, w);
+  };
+  const later = [];
+  const merge = (e, name) => {
+    const out = [`  checkout ${q(e.prTarget)}`, `  merge ${q(name)} tag: "PR"`];
+    (e.prTarget === e.parent ? lines : later).push(...out);
   };
   const walk = (e) => {
     if (e.parent) lines.push(`  checkout ${q(e.parent)}`, `  branch ${q(e.key)}`, `  checkout ${q(e.key)}`, "  commit");
     for (const c of children(e.key, false)) walk(c);
     for (const c of children(e.key, true)) example(c);
-    if (e.parent && e.pr !== "none") lines.push(`  checkout ${q(e.parent)}`, `  merge ${q(e.key)} tag: "PR"`);
+    if (e.parent && e.pr !== "none") merge(e, e.key);
   };
   for (const r of roots) walk(cfg.branches[r]); // 他の軸も主線へは戻さない（親がないため）
-  return lines.join("\n");
+  return [...lines, ...later].join("\n");
 }
 
 export const LANGS = ["ja", "en"];
@@ -77,6 +82,12 @@ const TEXT = {
 
 この操作だけは、フックが許可します（親の取り込みだけを含む場合に限ります）。
 `,
+    target: (t) => `（PR の宛先: \`${t}\`）`,
+    splitSection: (list) => `
+## 切り出し元と PR の宛先が異なるブランチ
+
+${list.map((e) => `\`${e.key}\` は \`${e.parent}\` から切り、PR は \`${e.prTarget}\` に出します。`).join("")}PR のマージ後は、次の「親の変更を取り込む」の手順などで、切り出し元にも変更を反映してください。
+`,
     syncSection: `
 ## リモートへの追従
 
@@ -103,7 +114,7 @@ ${startLine}
 2. **作業する**: 作業場所の中で、好きなだけコミットします。この間は、ツールがリモートに触れることはありません。
 3. **終える**: \`node .branch-manage-workflow/bmw.mjs finish\`
    - 溜めたコミットをまとめて push します。
-   - PR が必要な種類（下の表を参照）は、親ブランチへの PR を作ります。
+   - PR が必要な種類（下の表を参照）は、PR の宛先への PR を作ります。
    - 作業場所とローカルのブランチを削除します。push 済みなので、内容はリモートに残ります。
 4. **続きをする**: もう一度 \`start\` を実行します。リモートのブランチから再開します。
 
@@ -124,8 +135,8 @@ ${graph}
 ## ルール
 
 - 保護されたブランチ（上の表で「不可」）には、直接コミット・マージ・push をしません。
-- 名前の決まったパターン（たとえば \`dev/*\`）のブランチは、決まった親からだけ切れます。直接コミットする枝（PR を作らないもの）を、別の直接コミットする枝から切ることはできません。
-- 作業ブランチ同士の結合は自由です。たとえば \`fix/\` のブランチを \`dev/\` のブランチにマージして構いません。
+- 名前の決まったパターン（たとえば \`feature/*\`）のブランチは、決まった親からだけ切れます。直接コミットする枝（PR を作らないもの）を、別の直接コミットする枝から切ることはできません。
+- 作業ブランチ同士の結合は自由です。たとえば \`hotfix/\` のブランチを \`feature/\` のブランチにマージして構いません。
 - これらはエージェントのフックで強制されます。違反する操作は、実行前に拒否されます。
 ${mergeSection}
 ## 困ったとき
@@ -141,7 +152,7 @@ ${mergeSection}
 
 ## 用語
 
-- **親**: そのブランチを切り出した元のブランチ。PR の宛先でもあります。
+- **親**: そのブランチを切り出した元のブランチ。別に指定がなければ、PR の宛先でもあります。
 - **保護**: 直接コミット・マージ・push をしないこと。
 - **作業場所（worktree）**: 元のフォルダとは別に作る、ブランチ専用の作業用フォルダ。
 `,
@@ -166,6 +177,12 @@ To merge the parent into such a branch, do not create a work branch. On that bra
 3. \`git push\`
 
 The hook allows only this operation (and only when the change consists of nothing but merging the parent).
+`,
+    target: (t) => ` (PR target: \`${t}\`)`,
+    splitSection: (list) => `
+## Branches whose PR target differs from the parent
+
+${list.map((e) => `\`${e.key}\` is cut from \`${e.parent}\` and its PR targets \`${e.prTarget}\`. `).join("")}After the PR is merged, bring the change back into the parent as well (see merging the parent into a branch).
 `,
     syncSection: `
 ## Catching up with the remote
@@ -193,7 +210,7 @@ ${startLine}
 2. **Work**: commit as often as you like inside the workspace. The tool does not touch the remote in the meantime.
 3. **Finish**: \`node .branch-manage-workflow/bmw.mjs finish\`
    - Pushes all accumulated commits at once.
-   - For kinds that need a PR (see the table below), creates a PR to the parent branch.
+   - For kinds that need a PR (see the table below), creates a PR to its PR target.
    - Deletes the workspace and the local branch. Everything is already pushed, so the content stays on the remote.
 4. **Continue**: run \`start\` again. Work resumes from the remote branch.
 
@@ -214,8 +231,8 @@ ${graph}
 ## Rules
 
 - Never commit, merge, or push directly to a protected branch (those marked "Not allowed" above).
-- A branch with a fixed name pattern (e.g. \`dev/*\`) can only be cut from its designated parent. A direct-commit branch (one that creates no PR) cannot be cut from another direct-commit branch.
-- Work branches may be merged into each other freely. For example, a \`fix/\` branch may be merged into a \`dev/\` branch.
+- A branch with a fixed name pattern (e.g. \`feature/*\`) can only be cut from its designated parent. A direct-commit branch (one that creates no PR) cannot be cut from another direct-commit branch.
+- Work branches may be merged into each other freely. For example, a \`hotfix/\` branch may be merged into a \`feature/\` branch.
 - These rules are enforced by the agent hook. Operations that violate them are rejected before they run.
 ${mergeSection}
 ## Troubleshooting
@@ -231,7 +248,7 @@ ${mergeSection}
 
 ## Glossary
 
-- **Parent**: the branch that a branch was cut from. It is also the PR target.
+- **Parent**: the branch that a branch was cut from. It is also the PR target unless another one is specified.
 - **Protected**: no direct commits, merges, or pushes.
 - **Workspace (worktree)**: a separate working folder dedicated to one branch, created alongside the original folder.
 `,
@@ -246,7 +263,7 @@ export function manual(cfg, lang = "ja", otherHref = null) {
   const rows = entries
     .map((e) => {
       const name = `\`${e.key}\`${e.key === cfg.default ? t.defaultTag : ""}`;
-      return `| ${name} | ${e.protected ? t.denied : t.allowed} | ${e.parent ? `\`${e.parent}\`` : "-"} | ${e.protected ? "-" : t.prLabel[e.pr]} |`;
+      return `| ${name} | ${e.protected ? t.denied : t.allowed} | ${e.parent ? `\`${e.parent}\`` : "-"}${e.prTarget !== e.parent ? t.target(e.prTarget) : ""} | ${e.protected ? "-" : t.prLabel[e.pr]} |`;
     })
     .join("\n");
   const short = cfg.default ? cfg.branches[cfg.default] : null;
@@ -254,12 +271,13 @@ export function manual(cfg, lang = "ja", otherHref = null) {
   const sample = short ? `${short.prefix}${t.name}` : t.branchName;
   const wtDir = `.worktree/${sample.replace(/\//g, "-")}`; // worktree のディレクトリ名: ブランチ名の / を - にする
   const merged = entries.filter((e) => e.protected && e.parent);
+  const split = entries.filter((e) => e.prTarget !== e.parent);
   const text = t.body({
     startLine: short ? t.startShort(sample, other?.prefix) : t.startFull,
     wtDir,
     rows,
     graph: gitGraph(cfg),
-    mergeSection: (merged.length ? t.mergeSection(merged) : "") + (entries.some((e) => e.protected) ? t.syncSection : ""),
+    mergeSection: (split.length ? t.splitSection(split) : "") + (merged.length ? t.mergeSection(merged) : "") + (entries.some((e) => e.protected) ? t.syncSection : ""),
   });
   return otherHref ? `${t.switcher(otherHref)}\n\n${text}` : text;
 }

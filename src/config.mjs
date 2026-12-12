@@ -4,15 +4,34 @@ import path from "node:path";
 
 export const DEFAULT_MANUAL_FILE = "docs/branch-rule.md"; // install が生成するマニュアル（英語版）の出力先（リポジトリルートからの相対パス）。日本語版は同じ場所の _ja 付き
 export const PR_MODES = ["required", "optional", "none"];
-// install が最初に作る config.json の内容
-export const INITIAL_CONFIG = {
-  default: "dev/*",
-  branches: { main: { protected: true }, "dev/*": { parent: "main" } },
+// install が最初に作る config.json の雛形（install の --template で選ぶ）
+export const TEMPLATES = {
+  gitflow: {
+    default: "feature/*",
+    branches: {
+      main: { protected: true },
+      develop: { parent: "main", protected: true },
+      "feature/*": { parent: "develop" },
+      "release/*": { parent: "develop", prTarget: "main" },
+      "hotfix/*": { parent: "main" },
+    },
+  },
+  oneflow: {
+    default: "feature/*",
+    branches: { main: { protected: true }, "feature/*": { parent: "main" } },
+  },
+  releaseflow: {
+    default: "feature/*",
+    branches: { main: { protected: true }, "feature/*": { parent: "main" }, "release/*": { parent: "main", pr: "none" } },
+  },
 };
+export const DEFAULT_TEMPLATE = "gitflow";
+export const INITIAL_CONFIG = TEMPLATES[DEFAULT_TEMPLATE];
 
 // 設定は branches をルートにし、キーは固定名（main）か末尾が /* のパターン（dev/*）。
-// 各ブランチのキーは次の3つだけで、既定値はどのブランチでも同じ（ほかのキーは無視する）。
-//   parent    切り出し元。finish の PR の宛先も兼ねる（固定名のみ。根のブランチは書かない）
+// 各ブランチのキーは次の4つだけで、既定値はどのブランチでも同じ（ほかのキーは無視する）。
+//   parent    切り出し元（固定名のみ。根のブランチは書かない）
+//   prTarget  finish の PR の宛先（固定名のみ。省略すると parent）
 //   protected 直接の commit・merge・push を禁止する（既定 false）
 //   pr        finish で PR を作るか（required=必ず / optional=--pr のとき / none=作らない。既定 required）
 
@@ -48,7 +67,9 @@ export function parseConfig(raw) {
     if (v.protected !== undefined && typeof v.protected !== "boolean") fail(`protected of "${key}" must be a boolean`);
     if (v.pr !== undefined && !PR_MODES.includes(v.pr)) fail(`pr of "${key}" must be one of ${PR_MODES.join(", ")}`);
     if (v.parent !== undefined && (typeof v.parent !== "string" || !v.parent)) fail(`parent of "${key}" must be a branch name`);
-    branches[key] = { key, pattern, prefix: pattern ? key.slice(0, -1) : null, parent: v.parent ?? null, protected: v.protected ?? false, pr: v.pr ?? "required" };
+    if (v.prTarget !== undefined && (typeof v.prTarget !== "string" || !v.prTarget)) fail(`prTarget of "${key}" must be a branch name`);
+    if (v.prTarget !== undefined && v.pr === "none") fail(`"${key}" creates no PR (pr: none); remove prTarget`);
+    branches[key] = { prTarget: v.prTarget ?? v.parent ?? null, key, pattern, prefix: pattern ? key.slice(0, -1) : null, parent: v.parent ?? null, protected: v.protected ?? false, pr: v.pr ?? "required" };
   }
   const entries = Object.values(branches);
   const patterns = entries.filter((e) => e.pattern);
@@ -58,6 +79,8 @@ export function parseConfig(raw) {
     for (const f of entries) if (!f.pattern && f.key.startsWith(a.prefix)) fail(`"${f.key}" matches pattern "${a.key}"`);
   }
   for (const e of entries) {
+    const t = e.prTarget;
+    if (t && t !== e.parent && (!branches[t] || branches[t].pattern || t === e.key)) fail(`prTarget "${t}" of "${e.key}" must be another branch name listed in branches`);
     if (e.pattern && !e.parent) fail(`pattern "${e.key}" requires parent`);
     if (!e.parent) continue;
     const p = branches[e.parent];

@@ -11,7 +11,7 @@ Sandboxed shell: `start`, `git commit`, and `finish` write to `.git` or use the 
 
 ## 1. Start (from the original checkout)
 `node .branch-manage-workflow/bmw.mjs start <branch>`
-- Read `.branch-manage-workflow/config.json` first. `<branch>` must match a key in `branches` (e.g. `dev/<topic>` for `dev/*`).
+- Read `.branch-manage-workflow/config.json` first. `<branch>` must match a key in `branches` (e.g. `feature/<topic>` for `feature/*`).
 - The last output line is the worktree path.
 - If `start` fails, never edit the original checkout instead. Fix the cause or stop and report.
 - From now on, set the shell tool's working directory to that path on **every** call; `cd` does not carry over.

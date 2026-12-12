@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { INITIAL_CONFIG, isDirectType, loadConfig, parseConfig, resolveBranch } from "../src/config.mjs";
+import { INITIAL_CONFIG, TEMPLATES, isDirectType, loadConfig, parseConfig, resolveBranch } from "../src/config.mjs";
 
 const dirWith = (obj) => {
   const d = mkdtempSync(path.join(tmpdir(), "bmw-c-"));
@@ -77,4 +77,17 @@ test("manualFile は相対パスのみ（絶対パスと .. は例外）", () =>
   assert.equal(P({ main: {} }, { manualFile: "guide/x.md" }).manualFile, "guide/x.md");
   assert.throws(() => P({ main: {} }, { manualFile: "/etc/x.md" }), /manualFile/);
   assert.throws(() => P({ main: {} }, { manualFile: "a/../../x.md" }), /manualFile/);
+});
+
+test("雛形はすべて読み込める。prTarget の省略時は parent", () => {
+  for (const [name, raw] of Object.entries(TEMPLATES)) assert.doesNotThrow(() => parseConfig(raw), name);
+  const c = parseConfig(TEMPLATES.gitflow);
+  assert.equal(c.branches["release/*"].prTarget, "main");
+  assert.equal(c.branches["feature/*"].prTarget, "develop");
+});
+test("prTarget は branches にある固定名だけを指定でき、pr: none とは併用できない", () => {
+  const base = { main: { protected: true }, "dev/*": { parent: "main" } };
+  assert.throws(() => P({ ...base, "release/*": { parent: "main", prTarget: "nope" } }), /prTarget/);
+  assert.throws(() => P({ ...base, "release/*": { parent: "main", prTarget: "dev/*" } }), /prTarget/);
+  assert.throws(() => P({ ...base, "release/*": { parent: "main", prTarget: "main", pr: "none" } }), /prTarget/);
 });

@@ -6,7 +6,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, w
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
-import { DEFAULT_MANUAL_FILE, INITIAL_CONFIG, loadConfig, resolveBranch } from "./config.mjs";
+import { DEFAULT_MANUAL_FILE, DEFAULT_TEMPLATE, TEMPLATES, loadConfig, resolveBranch } from "./config.mjs";
 import { addHook, addPermission } from "./install.mjs";
 import { LANGS, manual, manualFiles } from "./manual.mjs";
 
@@ -150,14 +150,14 @@ function finish(args) {
   if (flags.has("--no-pr") && entry.pr === "required") die(`${entry.key} requires a PR; --no-pr is not allowed`);
   if (flags.has("--pr") && entry.pr === "none") die(`${entry.key} does not create PRs (pr: none)`);
   const doPr = entry.pr === "required" || (entry.pr === "optional" && flags.has("--pr"));
-  if (doPr && !entry.parent) die(`${entry.key} has no parent to open a PR against`);
+  if (doPr && !entry.prTarget) die(`${entry.key} has no parent to open a PR against`);
   if (run("git", ["status", "--porcelain"], { cwd })) die("uncommitted changes");
   run("git", ["push", "-u", "origin", branch], { cwd });
   if (doPr) {
-    // PR の宛先は親。同じ比較元・比較先のPRが既にあれば再利用（再試行できるように）
-    console.error(`base: ${entry.parent}`);
-    const existing = run("gh", ["pr", "list", "--head", branch, "--base", entry.parent, "--json", "url", "--jq", ".[0].url"], { cwd });
-    console.log(existing || run("gh", ["pr", "create", "--base", entry.parent, "--head", branch, "--fill"], { cwd }));
+    // PR の宛先は prTarget（省略時は親）。同じ比較元・比較先のPRが既にあれば再利用（再試行できるように）
+    console.error(`base: ${entry.prTarget}`);
+    const existing = run("gh", ["pr", "list", "--head", branch, "--base", entry.prTarget, "--json", "url", "--jq", ".[0].url"], { cwd });
+    console.log(existing || run("gh", ["pr", "create", "--base", entry.prTarget, "--head", branch, "--fill"], { cwd }));
   } else console.error(`pushed: ${branch} (no PR)`);
   // .worktree 配下の作業場所だけ片付ける（メインの作業コピーや他の場所は残す）。
   // 片付けた場合は、push 済み（origin と同じ位置）のローカルブランチも消す。再開は常にリモートから行う
@@ -217,8 +217,21 @@ const SKILLS = [
 ];
 
 // 導入先リポジトリへスクリプトを配備し、Claude Code / Codex の設定にフックを追加する（既存設定は保持）
-// 使い方: bmw install [導入先リポジトリ]（省略時は現在のリポジトリ）
-function install(target) {
+// 使い方: bmw install [導入先リポジトリ] [--template <雛形>] [--no-allow-finish]（導入先は省略時、現在のリポジトリ）
+function install(args) {
+  // 引数の誤りは、何も書き込む前に止める
+  let target;
+  let template = null;
+  let allowFinish = true;
+  const names = Object.keys(TEMPLATES).join(", ");
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--template") {
+      template = args[++i];
+      if (!template || !Object.hasOwn(TEMPLATES, template)) die(`--template must be one of ${names}`);
+    } else if (args[i] === "--no-allow-finish") allowFinish = false;
+    else if (args[i].startsWith("--") || target) die(`unknown argument: ${args[i]}`);
+    else target = args[i];
+  }
   const root = target ? run("git", ["rev-parse", "--show-toplevel"], { cwd: path.resolve(target) }) : gitRoot();
   const dest = path.join(root, DIR);
   const srcDir = path.dirname(SELF);
@@ -238,9 +251,16 @@ function install(target) {
   console.log(`${DIR}/: ${SCRIPTS.join(", ")} deployed`);
   const cfgFile = path.join(dest, "config.json");
   if (!existsSync(cfgFile)) {
-    writeFileSync(cfgFile, JSON.stringify(INITIAL_CONFIG, null, 2) + "\n");
-    console.log(`${DIR}/config.json: created (edit branches, default)`);
-  } else console.log(`${DIR}/config.json: kept`);
+    const name = template ?? DEFAULT_TEMPLATE;
+    writeFileSync(cfgFile, JSON.stringify(TEMPLATES[name], null, 2) + "\n");
+    console.log(`${DIR}/config.json: created (template: ${name})`);
+    // 雛形の固定名（develop など）がまだ無いと start できないので、作り方を案内する
+    for (const [key, v] of Object.entries(TEMPLATES[name].branches)) {
+      if (key.includes("*") || !v.parent) continue;
+      const exists = [`refs/heads/${key}`, `refs/remotes/origin/${key}`].some((ref) => spawnSync("git", ["rev-parse", "--verify", "-q", ref], { cwd: root }).status === 0);
+      if (!exists) console.error(`note: branch ${key} does not exist; after committing these files to ${v.parent}, run: git branch ${key} ${v.parent} && git push -u origin ${key}`);
+    }
+  } else console.log(`${DIR}/config.json: kept${template ? " (--template ignored; config.json already exists)" : ""}`);
   // 配備先の設定からマニュアルを生成する（install と更新のたびに最新にする）。
   // 英語版の出力先は設定の manualFile（既定 docs/branch-rule.md）、日本語版は同じ場所の _ja 付き。互いに切り替えリンクを持つ
   let files = manualFiles(DEFAULT_MANUAL_FILE);
@@ -276,7 +296,8 @@ function install(target) {
     }
   }
   // Claude Code の自動判定に finish（push と PR 作成）が止められないよう、許可ルールを足す
-  try {
+  if (!allowFinish) console.log(".claude/settings.json permissions: skipped (--no-allow-finish)");
+  else try {
     console.log(`.claude/settings.json permissions: ${addPermission(path.join(root, ".claude/settings.json"), `Bash(node ${DIR}/bmw.mjs finish:*)`)}`);
   } catch (e) {
     console.log(`.claude/settings.json permissions: skipped (${e.message})`);
@@ -313,10 +334,10 @@ function manualCmd(args) {
   for (const l of LANGS) write(files[l], manual(cfg, l, path.basename(files[l === "ja" ? "en" : "ja"])));
 }
 
-const [cmd, arg] = process.argv.slice(2);
+const [cmd] = process.argv.slice(2);
 if (cmd === "start") start(process.argv.slice(3));
 else if (cmd === "finish") finish(process.argv.slice(3));
 else if (cmd === "hook") hook();
-else if (cmd === "install") install(arg);
+else if (cmd === "install") install(process.argv.slice(3));
 else if (cmd === "manual") manualCmd(process.argv.slice(3));
 else die("usage: bmw <start|finish|hook|install|manual> [name] [--pr|--no-pr]");

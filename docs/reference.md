@@ -5,10 +5,10 @@
 ## 1. install（導入と更新）
 
 ```sh
-npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジトリ]
+npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジトリ] [--template <雛形>] [--no-allow-finish]
 ```
 
-導入先を省略した場合は、現在のリポジトリに導入する。配置するものは次のとおりである。
+導入先を省略した場合は、現在のリポジトリに導入する。`--template` は、`config.json` を新しく作成するときの雛形を指定する（[設定](config.md)。省略時は `gitflow`）。既に `config.json` がある場合は無視する。`--no-allow-finish` を指定すると、下表の許可ルールを追加しない（追加済みのルールは削除しない）。配置するものは次のとおりである。
 
 | 配置先 | 内容 |
 |---|---|
@@ -29,9 +29,9 @@ npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジト�
 node .branch-manage-workflow/bmw.mjs start <名前またはブランチ名>
 ```
 
-設定に該当する名前（`dev/foo`、`release/v0.2`）はそのまま使う。該当しない短い名前（`foo`）には、`default` のパターンの接頭辞を付けて `dev/foo` とする。直接変更を禁止したブランチは指定できない。
+設定に該当する名前（`feature/foo`、`release/v0.2`）はそのまま使う。該当しない短い名前（`foo`）には、`default` のパターンの接頭辞を付けて `feature/foo` とする。直接変更を禁止したブランチは指定できない。
 
-GitHub 側に同名のブランチがある場合は取得して再開し、ない場合は切り出し元の最新から作成する。結果は `created`（新規）または `resumed`（再開）と表示し、最終行に作業フォルダのパスを出力する。フォルダ名は、ブランチ名の `/` を `-` に置き換えたものである（`dev/foo` は `.worktree/dev-foo`）。`.env` などの git の管理対象外のファイルは、作業フォルダへコピーする（`node_modules` と `.worktree` を除く）。
+GitHub 側に同名のブランチがある場合は取得して再開し、ない場合は切り出し元の最新から作成する。結果は `created`（新規）または `resumed`（再開）と表示し、最終行に作業フォルダのパスを出力する。フォルダ名は、ブランチ名の `/` を `-` に置き換えたものである（`feature/foo` は `.worktree/feature-foo`）。`.env` などの git の管理対象外のファイルは、作業フォルダへコピーする（`node_modules` と `.worktree` を除く）。
 
 指定したブランチを既に開いている場合は、新しいフォルダを作らず、そのパスを出力する。GitHub 側が先行していれば、手元を追従させる。手元と GitHub 側の履歴が分岐している場合や、未コミットの変更と衝突する場合は、何も変更せずに終了する。
 
@@ -41,7 +41,7 @@ GitHub 側に同名のブランチがある場合は取得して再開し、な�
 node .branch-manage-workflow/bmw.mjs finish [名前] [--pr|--no-pr]
 ```
 
-未コミットの変更がないことを確認して push し、設定に応じて切り出し元への PR を作成する（既にある場合は、その PR を出力する）。名前を省略した場合は、現在のフォルダのブランチを対象とする。`pr: required` のブランチに `--no-pr` を、`pr: none` のブランチに `--pr` を指定するとエラーになる。
+未コミットの変更がないことを確認して push し、設定に応じて PR の宛先（`prTarget`。省略時は切り出し元）への PR を作成する（既にある場合は、その PR を出力する）。名前を省略した場合は、現在のフォルダのブランチを対象とする。`pr: required` のブランチに `--no-pr` を、`pr: none` のブランチに `--pr` を指定するとエラーになる。
 
 作業フォルダが `.worktree/` 配下にある場合は、フォルダを削除する。push 済みであれば、手元のブランチも削除する。GitHub 側には残るため、同じ名前で `start` すれば再開できる。作業の途中で別の端末へ移る場合は、`finish` を使わず、作業フォルダで `git push -u origin <ブランチ>` を実行する。
 
@@ -58,14 +58,14 @@ node .branch-manage-workflow/bmw.mjs finish [名前] [--pr|--no-pr]
 フックは次の操作を拒否し、`start` と `finish` を案内する（`blocked:` と表示される）。
 
 - 直接変更を禁止したブランチへの merge、commit、cherry-pick、push、pull。および `gh pr merge`。
-- 直接コミット型のブランチ（`release/*` など）への強制 push。作業ブランチの強制 push は拒否しない。
-- 設定に反するブランチの作成。たとえば `main` から切るブランチには `dev/*` などの対応する名前が必要で、`release/*` は切り出し元からのみ作成できる。
+- 直接コミット型のブランチ（releaseflow の `release/*` など）への強制 push。作業ブランチの強制 push は拒否しない。
+- 設定に反するブランチの作成。たとえば `main` から切るブランチには `feature/*` などの対応する名前が必要で、直接コミット型のブランチは切り出し元からのみ作成できる。
 
 作業ブランチどうしのマージと、作業ブランチからの分岐は拒否しない。
 
 直接変更を禁止したブランチでも、次の2つの操作は許可する。
 
-1. 切り出し元の取り込み（上の例の `develop` が `main` を取り込む場合）。`git merge main`、競合があれば解消して `git commit`、`git push` の順に行う。他の変更が混在する場合と、強制 push は拒否する。
+1. 切り出し元の取り込み（gitflow の `develop` が `main` を取り込む場合）。`git merge main`、競合があれば解消して `git commit`、`git push` の順に行う。他の変更が混在する場合と、強制 push は拒否する。
 2. GitHub 側の同名ブランチへの追従。`git pull --ff-only` と `git merge --ff-only origin/<ブランチ>` が該当する。
 
 ## 6. トラブルシューティング

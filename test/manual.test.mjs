@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseConfig } from "../src/config.mjs";
+import { TEMPLATES, parseConfig } from "../src/config.mjs";
 import { gitGraph, manual, manualFiles } from "../src/manual.mjs";
 
 const full = parseConfig({
@@ -92,4 +92,13 @@ test("日本語版の冒頭には英語版への切り替えリンクがある�
 test("出力先: 設定の manualFile が英語版、日本語版は拡張子の前に _ja を付ける", () => {
   assert.deepEqual(manualFiles("docs/branch-rule.md"), { en: "docs/branch-rule.md", ja: "docs/branch-rule_ja.md" });
   assert.deepEqual(manualFiles("guide/x"), { en: "guide/x", ja: "guide/x_ja" });
+});
+
+test("PR の宛先が親と異なる枝は、宛先へ合流し、表と説明に宛先が出る", () => {
+  const c = parseConfig(TEMPLATES.gitflow);
+  const g = gitGraph(c);
+  assert.match(g, /checkout "main"\n  merge "release\/example" tag: "PR"/);
+  const m = manual(c);
+  assert.ok(m.includes("| `release/*` | 可 | `develop`（PR の宛先: `main`） | 必ず作る |"));
+  assert.ok(m.includes("## 切り出し元と PR の宛先が異なるブランチ"));
 });

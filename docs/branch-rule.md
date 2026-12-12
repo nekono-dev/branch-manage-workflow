@@ -10,13 +10,13 @@ Work in a dedicated workspace under `.worktree/`, and merge it in with `finish` 
 A workspace (worktree) is a separate working folder, prepared per branch, alongside the original folder.
 
 1. **Start**: `node .branch-manage-workflow/bmw.mjs start <name>`
-   - `<name>` is treated as `dev/<name>` (the `default` in the config).
+   - `<name>` is treated as `feature/<name>` (the `default` in the config).
    - If the branch already exists on the remote, it is fetched and work resumes. Otherwise a new branch is cut from the latest of its parent branch (the one it is cut from).
-   - The workspace is created at `.worktree/dev-<name>`.
+   - The workspace is created at `.worktree/feature-<name>`.
 2. **Work**: commit as often as you like inside the workspace. The tool does not touch the remote in the meantime.
 3. **Finish**: `node .branch-manage-workflow/bmw.mjs finish`
    - Pushes all accumulated commits at once.
-   - For kinds that need a PR (see the table below), creates a PR to the parent branch.
+   - For kinds that need a PR (see the table below), creates a PR to its PR target.
    - Deletes the workspace and the local branch. Everything is already pushed, so the content stays on the remote.
 4. **Continue**: run `start` again. Work resumes from the remote branch.
 
@@ -27,7 +27,7 @@ To pause work, run `git push -u origin <branch>` inside the workspace. To resume
 | Branch | Direct changes | Parent (cut from / PR target) | PR on `finish` |
 |---|---|---|---|
 | `main` | Not allowed | - | - |
-| `dev/*` (default for `start`) | Allowed | `main` | Always |
+| `feature/*` (default for `start`) | Allowed | `main` | Always |
 
 Each line is a branch, each dot is a commit, and a merge is a merge by PR (pattern branches are examples).
 
@@ -36,19 +36,19 @@ Each line is a branch, each dot is a commit, and a merge is a merge by PR (patte
 gitGraph
   commit
   checkout "main"
-  branch "dev/example"
-  checkout "dev/example"
+  branch "feature/example"
+  checkout "feature/example"
   commit
   commit
   checkout "main"
-  merge "dev/example" tag: "PR"
+  merge "feature/example" tag: "PR"
 ```
 
 ## Rules
 
 - Never commit, merge, or push directly to a protected branch (those marked "Not allowed" above).
-- A branch with a fixed name pattern (e.g. `dev/*`) can only be cut from its designated parent. A direct-commit branch (one that creates no PR) cannot be cut from another direct-commit branch.
-- Work branches may be merged into each other freely. For example, a `fix/` branch may be merged into a `dev/` branch.
+- A branch with a fixed name pattern (e.g. `feature/*`) can only be cut from its designated parent. A direct-commit branch (one that creates no PR) cannot be cut from another direct-commit branch.
+- Work branches may be merged into each other freely. For example, a `hotfix/` branch may be merged into a `feature/` branch.
 - These rules are enforced by the agent hook. Operations that violate them are rejected before they run.
 
 ## Catching up with the remote
@@ -73,6 +73,6 @@ On a protected branch, you can pull in the remote's new commits with the followi
 
 ## Glossary
 
-- **Parent**: the branch that a branch was cut from. It is also the PR target.
+- **Parent**: the branch that a branch was cut from. It is also the PR target unless another one is specified.
 - **Protected**: no direct commits, merges, or pushes.
 - **Workspace (worktree)**: a separate working folder dedicated to one branch, created alongside the original folder.
