@@ -10,7 +10,7 @@ Work in a dedicated workspace under `.worktree/`, and merge it in with `finish` 
 A workspace (worktree) is a separate working folder, prepared per branch, alongside the original folder.
 
 1. **Start**: `node .branch-manage-workflow/bmw.mjs start <name>`
-   - `<name>` is treated as `dev/<name>` (the `default` in the config). Pass the full name for other kinds (e.g. `start fix/<name>`).
+   - `<name>` is treated as `dev/<name>` (the `default` in the config).
    - If the branch already exists on the remote, it is fetched and work resumes. Otherwise a new branch is cut from the latest of its parent branch (the one it is cut from).
    - The workspace is created at `.worktree/dev-<name>`.
 2. **Work**: commit as often as you like inside the workspace. The tool does not touch the remote in the meantime.
@@ -27,9 +27,7 @@ To pause work, run `git push -u origin <branch>` inside the workspace. To resume
 | Branch | Direct changes | Parent (cut from / PR target) | PR on `finish` |
 |---|---|---|---|
 | `main` | Not allowed | - | - |
-| `develop` | Allowed | `main` | Only with `--pr` |
-| `dev/*` (default for `start`) | Allowed | `develop` | Always |
-| `fix/*` | Allowed | `main` | Always |
+| `dev/*` (default for `start`) | Allowed | `main` | Always |
 
 Each line is a branch, each dot is a commit, and a merge is a merge by PR (pattern branches are examples).
 
@@ -38,25 +36,12 @@ Each line is a branch, each dot is a commit, and a merge is a merge by PR (patte
 gitGraph
   commit
   checkout "main"
-  branch "develop"
-  checkout "develop"
-  commit
-  checkout "develop"
   branch "dev/example"
   checkout "dev/example"
   commit
   commit
-  checkout "develop"
+  checkout "main"
   merge "dev/example" tag: "PR"
-  checkout "main"
-  merge "develop" tag: "PR"
-  checkout "main"
-  branch "fix/example"
-  checkout "fix/example"
-  commit
-  commit
-  checkout "main"
-  merge "fix/example" tag: "PR"
 ```
 
 ## Rules

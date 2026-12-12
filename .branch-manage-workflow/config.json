@@ -2,8 +2,6 @@
   "default": "dev/*",
   "branches": {
     "main": { "protected": true },
-    "develop": { "parent": "main", "pr": "optional" },
-    "dev/*": { "parent": "develop" },
-    "fix/*": { "parent": "main" }
+    "dev/*": { "parent": "main" }
   }
 }
