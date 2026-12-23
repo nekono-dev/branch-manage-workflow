@@ -345,6 +345,74 @@ test("start: 管理対象外のコピーは、仮想環境を除き、相対リ�
   assert.doesNotMatch(r.stderr, /\.venv/);
 });
 
+// サブモジュール sub を持つ作業場所を用意する
+function setupSubmodule() {
+  const ctx = setup(CONFIG);
+  const lib = mkdtempSync(path.join(tmpdir(), "bmw-s-"));
+  execFileSync("git", ["init", "-q", "-b", "main", lib]);
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "a"], { cwd: lib, env: GIT_ENV });
+  execFileSync("git", ["-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "sub"], { cwd: ctx.repo, stdio: "pipe" });
+  execFileSync("sh", ["-c", "git commit -qm sub && git push -q origin main"], { cwd: ctx.repo, env: GIT_ENV });
+  const dir = ctx.bmw("start", "release/v1").stdout.trim();
+  execFileSync("git", ["-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init"], { cwd: dir, stdio: "pipe" });
+  const sh = (cwd, cmd) => execFileSync("sh", ["-c", cmd], { cwd, env: GIT_ENV, stdio: "pipe" });
+  return { ...ctx, dir, sub: path.join(dir, "sub"), sh };
+}
+
+test("finish: サブモジュールを初期化した worktree も片付ける", () => {
+  const { repo, dir, bmw } = setupSubmodule();
+  const f = bmw("finish", "release/v1");
+  assert.equal(f.status, 0, f.stderr);
+  assert.ok(!existsSync(dir));
+  assert.equal(git(repo, "branch", "--list", "release/v1"), "");
+});
+
+test("finish: サブモジュールの未コミットの変更・未追跡ファイルがあれば残す", () => {
+  const { dir, sub, bmw } = setupSubmodule();
+  writeFileSync(path.join(sub, "new.txt"), "x");
+  const f = bmw("finish", "release/v1");
+  assert.notEqual(f.status, 0);
+  assert.match(f.stderr, /uncommitted changes/);
+  assert.ok(existsSync(path.join(dir, "sub/new.txt")));
+});
+
+test("finish: push の途中で作られた未追跡ファイルがあれば、--force せず理由を出して残す", () => {
+  const { repo, dir, sub, bmw } = setupSubmodule();
+  writeFileSync(path.join(repo, ".git/hooks/pre-push"), `#!/bin/sh\ntouch "${sub}/made-by-hook"\n`, { mode: 0o755 });
+  const f = bmw("finish", "release/v1");
+  assert.equal(f.status, 1);
+  assert.match(f.stderr, /worktree is kept[^]*untracked files/);
+  assert.doesNotMatch(f.stderr, /\n\s+at /); // スタックトレースを出さない
+  assert.ok(existsSync(path.join(dir, "sub/made-by-hook")));
+});
+
+for (const [label, make, reason] of [
+  ["push していないコミット", "git commit -q --allow-empty -m b && cd .. && git commit -qam b", /1 unpushed commit/],
+  ["push していないローカルブランチ", "git checkout -q -b work && git commit -q --allow-empty -m b && git checkout -q --detach HEAD~1", /1 unpushed commit/],
+  ["stash", "echo x > f && git stash push -q -u", /stash in submodule/],
+  ["deinit 後に残るコミット", "git checkout -q -b work && git commit -q --allow-empty -m b && cd .. && git submodule deinit -q -f sub", /1 unpushed commit/],
+]) {
+  test(`finish: サブモジュールに${label}があれば残す`, () => {
+    const { repo, dir, sub, sh, bmw } = setupSubmodule();
+    sh(sub, make);
+    const f = bmw("finish", "release/v1");
+    assert.equal(f.status, 1, f.stderr);
+    assert.match(f.stderr, reason);
+    assert.ok(existsSync(dir));
+    assert.match(git(repo, "branch", "--list", "release/v1"), /release\/v1/);
+  });
+}
+
+test("finish: リモートのタグだけが指すコミットに固定したサブモジュールは片付ける", () => {
+  const { dir, sub, sh, bmw } = setupSubmodule();
+  const lib = git(sub, "remote", "get-url", "origin");
+  sh(lib, "git checkout -q --detach && git commit -q --allow-empty -m t && git tag v1 && git checkout -q main");
+  sh(sub, "git fetch -q origin tag v1 && git checkout -q v1 && cd .. && git commit -qam pin");
+  const f = bmw("finish", "release/v1");
+  assert.equal(f.status, 0, f.stderr);
+  assert.ok(!existsSync(dir));
+});
+
 test("hook: 使い捨てリポジトリの操作は通し、本リポジトリと同じ origin の複製は拒否する", () => {
   const { repo, origin } = setup(CONFIG);
   const hook = (command, cwd = repo) => spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "hook"], { input: JSON.stringify({ cwd, tool_input: { command } }), encoding: "utf8", env: GIT_ENV }).stdout;
