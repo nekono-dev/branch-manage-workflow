@@ -419,6 +419,8 @@ test("hook: 使い捨てリポジトリの操作は通し、本リポジトリ�
   const other = mkdtempSync(path.join(tmpdir(), "bmw-x-"));
   execFileSync("git", ["init", "-q", "-b", "main", other]);
   assert.equal(hook('D=$(mktemp -d); cd "$D"; git init -q app && cd app && git worktree add -q -b b1 ../w'), "");
+  assert.equal(hook(`D=$(mktemp -d ${other}/sub.XXXX); cd $D; git init -q app && cd app; git worktree add -q ../w1 -b b1`), "");
+  assert.match(hook("D=$(mktemp -d .worktree/sub.XXXX); cd $D && git commit -m x"), /deny/);
   assert.equal(hook(`cd ${other} && git commit -m x`), "");
   assert.equal(hook("git commit -m x", other), "");
   assert.match(hook("git commit -m x"), /deny/);

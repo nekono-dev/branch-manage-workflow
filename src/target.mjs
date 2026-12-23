@@ -7,7 +7,7 @@
 //   isProject(word, base): word（URL またはパス）が本リポジトリを指すか
 import path from "node:path";
 
-// mktemp -d で作る場所を表す仮のパス（実行前なので実際の場所は分からない）
+// mktemp -d で作る場所を表す仮のパス（実行前なので実際の名前は分からない）
 const SCRATCH = "/__bmw_scratch__";
 // このサブコマンドの引数に本リポジトリが現れたら、別の場所から本リポジトリを操作できるので、全体を緩めない
 const REMOTE_SUBS = new Set(["clone", "remote", "push", "pull", "fetch", "submodule", "config"]);
@@ -57,13 +57,45 @@ export function outsideSegments(segments, repo) {
     if (target && (target.startsWith(SCRATCH) || !repo.probe(target) || (type === "repo" && !repo.hasGit(target)))) created.set(target, type);
   };
 
+  // 値が $(mktemp -d …) で、使い捨ての場所だと認められるか。作成先を指定した場合は、親フォルダが本リポジトリの外であることを確かめる。
+  // テンプレートに XXX が無いと mktemp は失敗し、変数が空のまま cd が元の場所に残るため、認めない
+  const isScratch = (value) => {
+    const m = value.match(/^("?)\$\(\s*mktemp\s+([^()]*?)\s*\)\1$/);
+    if (!m) return false;
+    let directory = false;
+    let named = false;
+    let tmpdir;
+    let template;
+    const words = m[2].split(/\s+/);
+    for (let n = 0; n < words.length; n++) {
+      const w = words[n];
+      if (w === "-d" || w === "--directory") directory = true;
+      else if (w === "-t") named = true;
+      else if (w === "-p") tmpdir = words[++n] ?? "";
+      else if (w.startsWith("--tmpdir=")) tmpdir = w.slice("--tmpdir=".length);
+      else if (w.startsWith("-") || template !== undefined) return false;
+      else template = w;
+    }
+    if (!directory) return false;
+    // -t の名前は、既定の一時フォルダの直下に作る
+    if (named) return tmpdir === undefined && (template === undefined || /^[\w.-]+$/.test(template));
+    if (template === undefined && tmpdir === undefined) return true;
+    const base = tmpdir === undefined ? dir : resolve(dir, tmpdir);
+    if (template === undefined) return kind(base) === "outside";
+    const name = expand(template);
+    // -p の下のテンプレートに絶対パスは指定できない
+    if (!/XXX[^/]*$/.test(name ?? "") || (tmpdir !== undefined && (!base || path.isAbsolute(name)))) return false;
+    const full = resolve(base, template);
+    return !!full && kind(path.dirname(full)) === "outside";
+  };
+
   const result = [...none];
   for (const [i, { text, before, after }] of segments.entries()) {
     if (text.startsWith("#")) continue;
     const assign = text.match(/^(?:export\s+)?([A-Za-z_]\w*)=(.*)$/s);
     if (assign) {
       const [, name, value] = assign;
-      if (/^"?\$\(\s*mktemp\s+(-d|--directory)(\s+-t\s+[\w.-]+)?\s*\)"?$/.test(value)) vars.set(name, `${SCRATCH}/${++scratches}`);
+      if (isScratch(value)) vars.set(name, `${SCRATCH}/${++scratches}`);
       else if (/^("?)[^\s"'$`]+\1$/.test(value)) vars.set(name, unquote(value));
       else vars.delete(name);
       continue;
