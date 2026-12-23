@@ -344,3 +344,18 @@ test("start: 管理対象外のコピーは、仮想環境を除き、相対リ�
   assert.ok(!existsSync(path.join(dir, "cache/env")));
   assert.doesNotMatch(r.stderr, /\.venv/);
 });
+
+test("hook: 使い捨てリポジトリの操作は通し、本リポジトリと同じ origin の複製は拒否する", () => {
+  const { repo, origin } = setup(CONFIG);
+  const hook = (command, cwd = repo) => spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "hook"], { input: JSON.stringify({ cwd, tool_input: { command } }), encoding: "utf8", env: GIT_ENV }).stdout;
+  const other = mkdtempSync(path.join(tmpdir(), "bmw-x-"));
+  execFileSync("git", ["init", "-q", "-b", "main", other]);
+  assert.equal(hook('D=$(mktemp -d); cd "$D"; git init -q app && cd app && git worktree add -q -b b1 ../w'), "");
+  assert.equal(hook(`cd ${other} && git commit -m x`), "");
+  assert.equal(hook("git commit -m x", other), "");
+  assert.match(hook("git commit -m x"), /deny/);
+  const clone = path.join(mkdtempSync(path.join(tmpdir(), "bmw-c-")), "c");
+  execFileSync("git", ["clone", "-q", origin, clone]);
+  assert.match(hook(`cd ${clone} && git push origin main`), /deny/);
+  assert.match(hook(`cd ${other} && git push ${origin} HEAD:main`), /deny/);
+});

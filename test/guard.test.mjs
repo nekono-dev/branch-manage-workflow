@@ -175,3 +175,54 @@ test("親がパターンの枝は、名前に合う親か同じ ID の兄弟か�
   ];
   for (const [cmd, on, why] of ng) assert.match(judge(cmd, on, c) ?? "", why, `${on}: ${cmd}`);
 });
+
+// 本リポジトリは /work/repo。/work/other は別のリポジトリ、/tmp はリポジトリの外
+const DIRS = { "/": "outside", "/tmp": "outside", "/work": "outside", "/work/other": "outside", "/work/repo": "inside", "/work/repo/src": "inside", "/work/clone": "inside" };
+const fakeRepo = (cwd) => ({
+  cwd,
+  probe: (d) => DIRS[d] ?? null,
+  hasGit: (d) => ["/work/repo", "/work/other", "/work/clone"].includes(d),
+  isProject: (word) => word === "git@example.com:me/repo.git" || DIRS[word] === "inside",
+});
+const judgeAt = (command, cwd = "/work/repo") => judge(command, "main", CFG, { repo: fakeRepo(cwd) });
+
+test("本リポジトリの外を対象にすると確かめられる git コマンドは拒否しない", () => {
+  const allowed = [
+    'D=$(mktemp -d); cd "$D"\ngit init -q lib && git -C lib commit -q -m a\ngit init -q app && cd app\ngit worktree add -q -b b1 ../w\ngit -C ../w commit -m b\ngit push origin main',
+    'D="$(mktemp -d)" && git -C "$D" init -q && git -C "$D" commit -m x',
+    "cd /work/other && git worktree add -b b1 ../w",
+    "git -C /work/other commit -m x",
+    "git init /tmp/x && cd /tmp/x && git commit -m x",
+    'D=$(mktemp -d); git init -q -b main "$D/app" && cd "$D/app" && git commit -m x',
+    "mkdir /tmp/y && cd /tmp/y && git init && git commit -m x",
+    "git clone https://example.com/lib.git /tmp/lib && git -C /tmp/lib commit -m x",
+    "cd /work/other; git worktree add -b b1 ../w && cd ../w && git commit -m x",
+  ];
+  for (const c of allowed) assert.equal(judgeAt(c), null, c);
+  assert.equal(judgeAt("git commit -m x", "/work/other"), null);
+});
+
+test("本リポジトリへの操作や、場所を確かめられない操作は従来どおり拒否する", () => {
+  const denied = [
+    "git commit -m x",
+    "cd src && git commit -m x",
+    "cd /work/clone && git commit -m x",
+    'cd "$UNKNOWN" && git commit -m x',
+    "cd /tmp/none; git commit -m x",
+    "cd /work/other || git commit -m x",
+    "cd /work/other | cat; git commit -m x",
+    "(cd /work/other && ls); git commit -m x",
+    "git -C /work/other status && git commit -m x",
+    "cd /work/other && git -C /work/repo commit -m x",
+    "cd /work/other && cd /work/repo && git push origin main",
+    "cd /work/other && git --git-dir=/work/repo/.git commit -m x",
+    "cd /work/other && GIT_DIR=/work/repo/.git git commit -m x",
+    "cd /work/other && git push git@example.com:me/repo.git HEAD:main",
+    "cd /work/other && git push /work/repo main",
+    "git clone git@example.com:me/repo.git /tmp/c && cd /tmp/c && git push origin main",
+    "D=$(mktemp -d -p .); cd $D && git commit -m x",
+    "git init && git commit -m x",
+    "cd /work/other && gh pr merge 3",
+  ];
+  for (const c of denied) assert.ok(judgeAt(c), c);
+});
