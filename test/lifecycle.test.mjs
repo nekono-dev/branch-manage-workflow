@@ -412,3 +412,20 @@ test("finish: リモートのタグだけが指すコミットに固定したサ
   assert.equal(f.status, 0, f.stderr);
   assert.ok(!existsSync(dir));
 });
+
+test("hook: 使い捨てリポジトリの操作は通し、本リポジトリと同じ origin の複製は拒否する", () => {
+  const { repo, origin } = setup(CONFIG);
+  const hook = (command, cwd = repo) => spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "hook"], { input: JSON.stringify({ cwd, tool_input: { command } }), encoding: "utf8", env: GIT_ENV }).stdout;
+  const other = mkdtempSync(path.join(tmpdir(), "bmw-x-"));
+  execFileSync("git", ["init", "-q", "-b", "main", other]);
+  assert.equal(hook('D=$(mktemp -d); cd "$D"; git init -q app && cd app && git worktree add -q -b b1 ../w'), "");
+  assert.equal(hook(`D=$(mktemp -d ${other}/sub.XXXX); cd $D; git init -q app && cd app; git worktree add -q ../w1 -b b1`), "");
+  assert.match(hook("D=$(mktemp -d .worktree/sub.XXXX); cd $D && git commit -m x"), /deny/);
+  assert.equal(hook(`cd ${other} && git commit -m x`), "");
+  assert.equal(hook("git commit -m x", other), "");
+  assert.match(hook("git commit -m x"), /deny/);
+  const clone = path.join(mkdtempSync(path.join(tmpdir(), "bmw-c-")), "c");
+  execFileSync("git", ["clone", "-q", origin, clone]);
+  assert.match(hook(`cd ${clone} && git push origin main`), /deny/);
+  assert.match(hook(`cd ${other} && git push ${origin} HEAD:main`), /deny/);
+});

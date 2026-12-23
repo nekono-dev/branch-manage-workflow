@@ -2,7 +2,7 @@
 // branch-manage-workflow 最小CLI: start / finish / hook / install / manual
 // 出力はエージェントが読むためトークン効率の良い英語で統一する
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
@@ -21,7 +21,7 @@ const die = (msg) => {
 const gitRoot = () => path.resolve(run("git", ["rev-parse", "--git-common-dir"]), "..");
 const SELF = fileURLToPath(import.meta.url);
 const DIR = ".branch-manage-workflow"; // 導入先リポジトリ内の配備ディレクトリ
-const SCRIPTS = ["bmw.mjs", "guard.mjs", "install.mjs", "config.mjs", "manual.mjs"];
+const SCRIPTS = ["bmw.mjs", "guard.mjs", "install.mjs", "config.mjs", "manual.mjs", "target.mjs"];
 
 // 設定は配備ディレクトリ（このスクリプトの隣）の config.json。不正なら理由を出して終了
 let cfg;
@@ -331,6 +331,41 @@ function upstreamState(branch, cwd) {
   return { merging, synced: !!ahead && own === "" };
 }
 
+// フックが「コマンドの対象は本リポジトリか」を調べるための問い合わせ（target.mjs）。
+// 本リポジトリは、このスクリプトが置かれたリポジトリ。特定できなければ null（すべて本リポジトリとして判定する）
+function repoProbe(cwd) {
+  const git = (dir, ...a) => {
+    const r = spawnSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+    return r.status === 0 ? r.stdout.trim() : "";
+  };
+  const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
+  const commonDir = (dir) => {
+    const d = git(dir, "rev-parse", "--git-common-dir");
+    return d ? realpathSync(path.resolve(dir, d)) : "";
+  };
+  // 表記の違い（ssh と https、末尾の .git）を揃える
+  const normalize = (url) => url.replace(/^[a-z+]+:\/\//i, "").replace(/^[^/@]+@/, "").replace(":", "/").replace(/(\.git)?\/*$/, "").toLowerCase();
+  const here = path.dirname(SELF);
+  const own = commonDir(here);
+  if (!own) return null;
+  const origin = git(here, "remote", "get-url", "origin");
+  const sameOrigin = (url) => !!origin && !!url && normalize(url) === normalize(origin);
+  const probe = (dir) => {
+    if (!isDir(dir)) return null;
+    return commonDir(dir) === own || sameOrigin(git(dir, "remote", "get-url", "origin")) ? "inside" : "outside";
+  };
+  return {
+    cwd,
+    probe,
+    hasGit: (dir) => existsSync(path.join(dir, ".git")) || existsSync(path.join(dir, "HEAD")),
+    isProject: (word, base) => {
+      if (sameOrigin(word)) return true;
+      if (!base && !path.isAbsolute(word)) return false;
+      return probe(path.resolve(base ?? "/", word)) === "inside";
+    },
+  };
+}
+
 // PreToolUse フック: stdin の JSON を判定し、拒否時のみ deny を JSON で返す（Claude Code / Codex 共通形式）
 function hook() {
   let input = {};
@@ -341,11 +376,12 @@ function hook() {
   }
   const command = input.tool_input?.command;
   if (typeof command !== "string") return;
+  const cwd = input.cwd ?? process.cwd();
   let branch = "";
   try {
-    branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: input.cwd ?? process.cwd(), stdio: ["ignore", "pipe", "ignore"] });
+    branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, stdio: ["ignore", "pipe", "ignore"] });
   } catch {}
-  const what = judge(command, branch, cfg, upstreamState(branch, input.cwd ?? process.cwd()));
+  const what = judge(command, branch, cfg, { ...upstreamState(branch, cwd), repo: repoProbe(cwd) });
   if (!what) return;
   console.log(JSON.stringify({
     hookSpecificOutput: {
