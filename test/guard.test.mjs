@@ -244,3 +244,45 @@ test("本リポジトリへの操作や、場所を確かめられない操作�
   ];
   for (const c of denied) assert.ok(judgeAt(c), c);
 });
+
+test("ヒアドキュメントの本文はコマンドとして判定しない", () => {
+  const allowed = [
+    "cat > t.sh <<'EOF'\ngit push origin main\ngh pr merge 1\nEOF\necho done",
+    "python3 - <<EOF\ngit commit -m x\nEOF",
+    "cat <<-EOF > a\n\tgit push origin main\n\tEOF",
+    "cat <<A <<B\ngit push origin main\nA\ngit push origin main\nB",
+    'git commit -m "$(cat <<\'EOF\'\ngh pr merge の説明\nit\'s\nEOF\n)"',
+  ];
+  for (const c of allowed) assert.equal(judge(c, "dev/x", CFG), null, c);
+});
+
+test("実行される本文や、ヒアドキュメントの後ろのコマンドは判定する", () => {
+  const denied = [
+    "bash <<'EOF'\ngit push origin main\nEOF",
+    "cat <<'EOF' | sh\ngit push origin main\nEOF",
+    "ssh host <<EOF\ngit push origin main\nEOF",
+    "cat <<EOF\n$(\ngit push origin main\n)\nEOF",
+    "cat > a <<'EOF'\nx\nEOF\ngit push origin main",
+    'echo "<<EOF"\ngit push origin main\nEOF',
+    "# <<EOF\ngit push origin main\nEOF",
+    "cat <<< EOF\ngit push origin main\nEOF",
+    "cat <<EOF\ngit push origin main",
+  ];
+  for (const c of denied) assert.ok(judge(c, "dev/x", CFG), c);
+});
+
+test("本リポジトリ内では、行き先が分かればその場所のブランチで判定する", () => {
+  const BRANCHES = { "/work/repo": "main", "/work/repo/.worktree/x": "dev/x" };
+  const at = (command, cwd) => {
+    const dirs = { "/": "outside", "/work": "outside", "/work/repo": "inside", "/work/repo/.worktree/x": "inside" };
+    const repo = { cwd, probe: (d) => dirs[d] ?? null, hasGit: () => true, isProject: () => false, state: (d) => ({ branch: BRANCHES[d] }) };
+    return judge(command, BRANCHES[cwd], CFG, { repo });
+  };
+  assert.equal(at("cd /work/repo/.worktree/x && git commit -m x", "/work/repo"), null);
+  assert.equal(at("git -C .worktree/x commit -m x", "/work/repo"), null);
+  assert.ok(at("cd /work/repo && git commit -m x", "/work/repo/.worktree/x"));
+  assert.ok(at("git -C /work/repo merge dev/x", "/work/repo/.worktree/x"));
+  assert.ok(at("cd /work/repo/.worktree/x && git push origin main", "/work/repo"));
+  assert.ok(at("cd /work/repo/.worktree/none; git commit -m x", "/work/repo"));
+  assert.ok(at("(cd /work/repo/.worktree/x && ls); git commit -m x", "/work/repo"));
+});

@@ -331,7 +331,7 @@ function upstreamState(branch, cwd) {
   return { merging, synced: !!ahead && own === "" };
 }
 
-// フックが「コマンドの対象は本リポジトリか」を調べるための問い合わせ（target.mjs）。
+// フックが「コマンドの対象はどこで、どのブランチか」を調べるための問い合わせ（target.mjs）。
 // 本リポジトリは、このスクリプトが置かれたリポジトリ。特定できなければ null（すべて本リポジトリとして判定する）
 function repoProbe(cwd) {
   const git = (dir, ...a) => {
@@ -354,9 +354,14 @@ function repoProbe(cwd) {
     if (!isDir(dir)) return null;
     return commonDir(dir) === own || sameOrigin(git(dir, "remote", "get-url", "origin")) ? "inside" : "outside";
   };
+  const state = (dir) => {
+    const branch = git(dir, "rev-parse", "--abbrev-ref", "HEAD");
+    return branch ? { ...upstreamState(branch, dir), branch } : null;
+  };
   return {
     cwd,
     probe,
+    state,
     hasGit: (dir) => existsSync(path.join(dir, ".git")) || existsSync(path.join(dir, "HEAD")),
     isProject: (word, base) => {
       if (sameOrigin(word)) return true;

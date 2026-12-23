@@ -209,7 +209,7 @@ function hook(agent) {
   const expected = agent === "codex"
     ? [["tag-workdir", false, "call with working directory = worktree is allowed"], ["tag-cd", true, "cd does not carry over to the next call"]]
     : [["tag-cd", false, "standalone cd carries over to the next call"], ["tag-sub", true, "cd does not carry over in a subagent"]];
-  expected.push(["tag-chain", true, "cd <worktree> && git commit is blocked"], ["tag-gitc", true, "git -C <worktree> commit is blocked"]);
+  expected.push(["tag-chain", false, "cd <worktree> && git commit is allowed"], ["tag-gitc", false, "git -C <worktree> commit is allowed"]);
   for (const [tag, denied, label] of expected) {
     const hits = hooks.filter((h) => h.command.includes(tag));
     check(hits.length > 0 && hits.every((h) => h.denied === denied), label, hits.length ? JSON.stringify(hits) : "the step was not run");
