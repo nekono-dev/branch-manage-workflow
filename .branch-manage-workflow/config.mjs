@@ -29,7 +29,7 @@ export const TEMPLATES = {
     },
   },
 };
-export const DEFAULT_TEMPLATE = "gitflow";
+export const DEFAULT_TEMPLATE = "oneflow";
 export const INITIAL_CONFIG = TEMPLATES[DEFAULT_TEMPLATE];
 // install の --setup で選ぶ依存導入コマンドのプリセット。指定しなければ setup は書き込まない。
 // 対象を作業フォルダに限る。限らないと、package.json が無いブランチでは親フォルダ（元の作業コピー）へ

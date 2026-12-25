@@ -4,16 +4,16 @@
 
 ## 1. 雛形
 
-`install` の `--template` で、次の雛形から選ぶ。省略した場合はパターンAを使う。雛形が使われるのは `config.json` を新しく作成するときだけである。作成後に構成を変える場合は、`config.json` を直接編集する。
+`install` の `--template` で、次の雛形から選ぶ。省略した場合はパターンB（`oneflow`）を使う。雛形が使われるのは `config.json` を新しく作成するときだけである。作成後に構成を変える場合は、`config.json` を直接編集する。
 
 ```sh
-npx -y github:nekono-dev/branch-manage-workflow install --template oneflow
+npx -y github:nekono-dev/branch-manage-workflow install --template gitflow
 ```
 
 | パターン | `--template` の値 | ブランチ |
 |---|---|---|
-| A（標準） | `gitflow` | `main`、`develop`、`feature/*`、`release/*`、`hotfix/*` |
-| B | `oneflow` | `main`、`feature/*` |
+| A | `gitflow` | `main`、`develop`、`feature/*`、`release/*`、`hotfix/*` |
+| B（標準） | `oneflow` | `main`、`feature/*` |
 | C（beta） | `cgflow` | `main`、`develop/*`、`feature/*`、`hotfix/*` |
 
 `branches` のキーは、固定のブランチ名（`main`）か、末尾が `/*` のパターン（`feature/*`）である。パターンは、その形の名前を持つすべてのブランチに適用される。
