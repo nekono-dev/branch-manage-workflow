@@ -60,3 +60,16 @@ test("permissions.allow が配列でなければ変更せず例外", () => {
   assert.throws(() => addPermission(f, "Bash(x)"), /not an array/);
   assert.equal(readFileSync(f, "utf8"), orig);
 });
+
+test("SessionStart にも matcher なしで追加でき、PreToolUse とは別に更新される", () => {
+  const f = tmp();
+  const ctx = 'node "/x/bin/bmw.mjs" context';
+  addHook(f, CMD);
+  assert.equal(addHook(f, ctx, null, "SessionStart"), "added");
+  assert.equal(addHook(f, ctx, null, "SessionStart"), "unchanged");
+  assert.equal(addHook(f, ctx.replace("/x/", "/y/"), null, "SessionStart"), "updated");
+  const { hooks } = JSON.parse(readFileSync(f, "utf8"));
+  assert.equal(hooks.PreToolUse[0].hooks[0].command, CMD);
+  assert.equal(hooks.SessionStart.length, 1);
+  assert.ok(!("matcher" in hooks.SessionStart[0]));
+});

@@ -14,6 +14,7 @@ npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジト�
 |---|---|
 | `.branch-manage-workflow/` | ツール本体と `config.json`（`config.json` は上書きしない（`--setup` による追記を除く）） |
 | `.claude/settings.json`、`.codex/hooks.json` | コマンドの実行前に割り込むフック。既存の設定は保持して追加する |
+| `.codex/hooks.json` の `SessionStart` | 起動時に、変更の前に手順書を読むよう案内するフック。Codex はモデルによって手順書を読まずに編集を始めるため、Codex にのみ追加する |
 | `.claude/settings.json` の `permissions.allow` | `finish` を確認なしで実行する許可ルール。既存のルールは保持して追加する |
 | `.claude/skills/bmw-workflow/`、`.agents/skills/bmw-workflow/` | エージェント向けの手順書 |
 | `docs/branch-rule.md`、`docs/branch-rule_ja.md` | 設定から生成する運用マニュアル（設定が不正な場合は生成しない） |
@@ -26,7 +27,7 @@ npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジト�
 ## 2. start（作業の開始）
 
 ```sh
-node .branch-manage-workflow/bmw.mjs start <名前またはブランチ名>
+node .branch-manage-workflow/bmw.mjs start <名前またはブランチ名> [--on <土台のブランチ>]
 ```
 
 設定に該当する名前（`feature/foo`、`release/v0.2`）はそのまま使う。該当しない短い名前（`foo`）には、`default` のパターンの接頭辞を付けて `feature/foo` とする。直接変更を禁止した固定名のブランチは、GitHub 側にある間は指定できない。直接変更を禁止したパターン（cgflow の `develop/*`）は指定でき、新規作成した場合はすぐに push する。パターンを `parent` にしたブランチは、名前の ID から親を決める（[設定](config.md)の 1.3 節）。
@@ -38,6 +39,18 @@ GitHub 側に同名のブランチがある場合は取得して再開し、な�
 固定名のブランチ（`develop` など）も、`parent` があれば、GitHub 側にない場合に切り出し元の最新から作成し、すぐに push する。直接変更を禁止した固定名（gitflow の `develop`）は push だけを行い、作業フォルダは作らず、パスも出力しない。どちらの場合も、切り出し元を GitHub から取得できなければ作成しない。
 
 指定したブランチを既に開いている場合は、新しいフォルダを作らず、そのパスを出力する。GitHub 側が先行していれば、手元を追従させる。手元と GitHub 側の履歴が分岐している場合や、未コミットの変更と衝突する場合は、何も変更せずに終了する。
+
+### 2.1 未マージの作業ブランチに重ねる（--on）
+
+レビュー待ちの `feature/A` の変更を前提に `feature/B` を進める場合は、`start feature/B --on feature/A` とする。`feature/A` の GitHub 側の最新から切り、以降の `finish` は `feature/A` を宛先にした PR を作成する。
+
+- 指定できるのは、同じ設定（`feature/*` など）に該当する、PR が必須で宛先が1つの作業ブランチである。cgflow では親の ID も同じものに限る。
+- `feature/A` が GitHub 側にない場合や、手元に未 push のコミットがある場合は、作成せずに終了する。既にある `feature/B` を後から重ねることはできない。
+- 土台は git の設定（`bmw-stack.<ブランチ>`）に記録する。記録のない別の端末では、GitHub 側の PR の宛先から復元する。
+
+`feature/A` の PR がマージされた後に `feature/B` を `finish` すると、PR の宛先をマージ先（`main` など）に変更する。スカッシュマージなどで `feature/A` のコミットが `feature/B` に残っている場合は、何も push せずに終了し、`git rebase --onto` のコマンドを表示する。作業フォルダで実行して動作を確認し、`finish` を再実行する。載せ直したブランチの push は、以前に手元にあった内容を置き換える場合に限り、上書き（`--force-with-lease`）で行う。
+
+別の端末で、`finish` の前に GitHub が PR の宛先を `main` に変更した場合（マージ時に `feature/A` を削除した場合など）は、土台を復元できない。`git rebase --onto origin/main <feature/A の先端>` で載せ直し、`git push --force-with-lease` を実行する。
 
 ## 3. finish（作業の完了）
 
@@ -53,6 +66,7 @@ node .branch-manage-workflow/bmw.mjs finish [名前] [--pr|--no-pr]
 
 - 未コミットの変更、または管理対象にしていないファイル
 - サブモジュール内の、GitHub 側にないコミット、または stash（退避した変更）
+
 作業の途中で別の端末へ移る場合は、`finish` を使わず、作業フォルダで `git push -u origin <ブランチ>` を実行する。
 
 再開は、常に GitHub 側のブランチを基準とする。手元にのみブランチが残り、切り出し元にないコミットがある場合は、未 push の作業とみなして終了する（push するか、`git branch -D` で削除する）。GitHub に接続できない場合も、作り直さずに終了する。
@@ -75,6 +89,10 @@ node .branch-manage-workflow/bmw.mjs finish [名前] [--pr|--no-pr]
 作業ブランチどうしのマージと、作業ブランチからの分岐は拒否しない。
 
 判定の対象は、本リポジトリ（作業フォルダと、同じ origin を持つ別の複製を含む）への操作である。本リポジトリの外を対象にすると確かめられた git コマンドは拒否しない。確かめられるのは、実在する別のリポジトリと、同じコマンド内で `mktemp -d`、`git init`、`git clone` により作る場所への `cd` と `git -C` である。`mktemp -d` に作成先（`-p` を含む）を指定した場合は、親フォルダが実在して本リポジトリの外にあり、テンプレートに `XXX` が含まれるときに限る。場所を確かめられない場合は、本リポジトリへの操作とみなして判定する。`gh pr merge` は、場所にかかわらず拒否する。
+
+本リポジトリ内では、`cd` と `git -C` の行き先が分かる場合、行き先のブランチで判定する。`main` を開いている場所からでも、作業フォルダへの `cd` に続くコミットは拒否しない。逆に、作業フォルダから `main` を開いている場所へのコミットは拒否する。行き先が分からない場合は、今いる場所のブランチで判定する。
+
+ヒアドキュメント（`<<EOF`）の本文は、ファイルの内容などのデータとみなして判定しない。ただし、本文をシェル（`bash`、`sh`、`ssh` など）へ渡す場合と、区切り語を引用符で囲まずに本文で `$( )` を使う場合は判定する。
 
 直接変更を禁止したブランチでも、次の2つの操作は許可する。
 

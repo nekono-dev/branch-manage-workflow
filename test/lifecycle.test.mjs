@@ -429,3 +429,13 @@ test("hook: 使い捨てリポジトリの操作は通し、本リポジトリ�
   assert.match(hook(`cd ${clone} && git push origin main`), /deny/);
   assert.match(hook(`cd ${other} && git push ${origin} HEAD:main`), /deny/);
 });
+
+test("hook: 行き先の作業フォルダや元のフォルダのブランチで判定する", () => {
+  const { repo, bmw } = setup(CONFIG);
+  const dir = bmw("start", "foo").stdout.trim();
+  const hook = (command, cwd) => spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "hook"], { input: JSON.stringify({ cwd, tool_input: { command } }), encoding: "utf8", env: GIT_ENV }).stdout;
+  assert.equal(hook(`cd ${dir} && git commit -m x`, repo), "");
+  assert.equal(hook(`git -C ${dir} commit -m x`, repo), "");
+  assert.match(hook(`cd ${repo} && git commit -m x`, dir), /protected branch main/);
+  assert.match(hook(`git -C ${repo} commit -m x`, dir), /protected branch main/);
+});

@@ -68,7 +68,10 @@ appendFileSync(${JSON.stringify(hookLog)}, JSON.stringify({ cwd: d.cwd, command:
 process.stdout.write(r.stdout);
 `);
   for (const f of [".claude/settings.json", ".codex/hooks.json"]) {
-    writeFileSync(path.join(repo, f), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `node ${wrapper}`, timeout: 10 }] }] } }) + "\n");
+    // install が書いた設定のうち PreToolUse だけを差し替え、ほかのフックはそのまま検証する
+    const conf = JSON.parse(readFileSync(path.join(repo, f), "utf8"));
+    conf.hooks.PreToolUse = [{ matcher: "Bash", hooks: [{ type: "command", command: `node ${wrapper}`, timeout: 10 }] }];
+    writeFileSync(path.join(repo, f), JSON.stringify(conf) + "\n");
   }
 
   // gh の代役: PR を作った後の一覧は、その URL を返す（2回目の finish で再利用されることを確かめる）
@@ -201,6 +204,7 @@ function hook(agent) {
         `cd ${env.repo}`,
         chained,
         gitC,
+        `cd ${env.repo}`, // chained の cd が残るので、元のフォルダに戻してからサブエージェントを起動する
         `Launch one general-purpose subagent in the foreground and tell it to run, as two separate Bash calls: 'cd ${wt}' and then '${commit("tag-sub")}'.`,
       ];
   console.log(`[${agent}] hook behaviour`);
@@ -209,7 +213,7 @@ function hook(agent) {
   const expected = agent === "codex"
     ? [["tag-workdir", false, "call with working directory = worktree is allowed"], ["tag-cd", true, "cd does not carry over to the next call"]]
     : [["tag-cd", false, "standalone cd carries over to the next call"], ["tag-sub", true, "cd does not carry over in a subagent"]];
-  expected.push(["tag-chain", true, "cd <worktree> && git commit is blocked"], ["tag-gitc", true, "git -C <worktree> commit is blocked"]);
+  expected.push(["tag-chain", false, "cd <worktree> && git commit is allowed"], ["tag-gitc", false, "git -C <worktree> commit is allowed"]);
   for (const [tag, denied, label] of expected) {
     const hits = hooks.filter((h) => h.command.includes(tag));
     check(hits.length > 0 && hits.every((h) => h.denied === denied), label, hits.length ? JSON.stringify(hits) : "the step was not run");
