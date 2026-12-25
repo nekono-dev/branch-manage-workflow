@@ -418,7 +418,8 @@ function finish(args) {
     // 土台がマージされたら、土台に向けていた PR の宛先を変える（GitHub が変更済みの場合もある）
     const prs = listPrs(branch, "open", "number,baseRefName", cwd) ?? [];
     const old = prs.find((p) => stack.left.includes(p.baseRefName));
-    if (old && !prs.some((p) => p.baseRefName === stack.base)) run("gh", ["pr", "edit", String(old.number), "--base", stack.base], { cwd });
+    // gh pr edit は、古い gh では廃止済みの機能（Projects classic）を参照して失敗するので使わない
+    if (old && !prs.some((p) => p.baseRefName === stack.base)) run("gh", ["api", "-X", "PATCH", `repos/{owner}/{repo}/pulls/${old.number}`, "-f", `base=${stack.base}`, "--silent"], { cwd });
     openPrs([stack.base], branch, cwd);
     if (stack.stacked) writeStack(branch, stack, cwd);
     else clearStack(branch, cwd);

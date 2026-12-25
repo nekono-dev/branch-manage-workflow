@@ -26,7 +26,8 @@ if (a[1] === "list") {
   const number = prs.length + 1;
   prs.push({ number, url: "https://example.invalid/pr/" + number, state: "OPEN", headRefName: opt("--head"), baseRefName: opt("--base") });
   console.log(prs.at(-1).url);
-} else if (a[1] === "edit") prs.find((p) => String(p.number) === a[2]).baseRefName = opt("--base");
+} else if (a[0] === "api" && opt("-X") === "PATCH") prs.find((p) => a[3] === "repos/{owner}/{repo}/pulls/" + p.number).baseRefName = opt("-f").replace(/^base=/, "");
+else process.exit(1);
 fs.writeFileSync(file, JSON.stringify(prs));
 `;
 
