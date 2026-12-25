@@ -134,6 +134,40 @@ function fetchStackBase(base, cwd) {
   if (Number(own) > 0) die(`local ${base} has ${own} unpushed commit(s); finish ${base} first`);
 }
 
+// 手元にある保護ブランチ（main・develop など）を、origin の最新まで早送りする。exclude は呼び出し側が自分で扱うブランチ。
+// 付随的な処理なので、手元だけのコミットがある・編集中のファイルと衝突する・通信できない場合も、警告だけ出して何も変えずに続ける
+function syncProtected(root, exclude) {
+  const git = (args, cwd = root) => {
+    const r = spawnSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr || r.error?.message || "").trim() };
+  };
+  const warn = (what, reason) => console.error(`warning: ${what} not updated: ${reason}`);
+  const locals = git(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]).out.split("\n")
+    .filter((b) => b && b !== exclude && resolveBranch(cfg, b)?.protected);
+  if (!locals.length) return;
+  // リモートに無いブランチを fetch に混ぜると全体が失敗するので、先に有無を調べる
+  const ls = git(["ls-remote", "--heads", "origin", ...locals.map((b) => `refs/heads/${b}`)]);
+  if (!ls.ok) return warn(`local ${locals.join(", ")}`, ls.err);
+  const onRemote = new Set(ls.out.split("\n").map((l) => l.split("\t")[1]));
+  const branches = locals.filter((b) => onRemote.has(`refs/heads/${b}`));
+  if (!branches.length) return;
+  const fetched = git(["fetch", "origin", ...branches.map((b) => `+refs/heads/${b}:refs/remotes/origin/${b}`)]);
+  if (!fetched.ok) return warn(`local ${branches.join(", ")}`, fetched.err);
+  for (const b of branches) {
+    const [local, remote] = [`refs/heads/${b}`, `refs/remotes/origin/${b}`];
+    if (git(["rev-parse", local]).out === git(["rev-parse", remote]).out) continue;
+    if (!isAncestor(local, remote, root)) {
+      warn(`local ${b}`, `it has commits not in origin/${b}`);
+      continue;
+    }
+    // 開いているブランチは、そのフォルダのファイルごと進める。開いていなければ位置だけを進める
+    const open = checkedOutAt(b, root);
+    const r = open ? git(["merge", "--ff-only", "--no-autostash", remote], open) : git(["branch", "-f", "--no-track", b, remote]);
+    if (r.ok) console.error(`updated: local ${b} (fast-forwarded to origin/${b})`);
+    else warn(`local ${b}`, r.err);
+  }
+}
+
 // 作業場所を用意する: ブランチがあれば開き（再開）、なければ親から新規に切る。出力は created / resumed
 function start(args) {
   const root = gitRoot();
@@ -162,6 +196,7 @@ function start(args) {
   if (ls.status !== 0 && ls.status !== 2) die(`cannot reach origin to look up ${branch}; ${(ls.stderr || "").trim()}`);
   const remote = ls.status === 0;
   if (fixedProtected && remote) dieProtected();
+  syncProtected(root, branch);
   const hasLocal = ok(["rev-parse", "--verify", "-q", `refs/heads/${branch}`]);
   // 親の参照: origin の最新を優先し、取れなければローカルの親（警告する）。
   // 固定名は作成と同時に push するので、古いかもしれないローカルの親は使わない
@@ -438,6 +473,7 @@ function finish(args) {
       console.error(`done: worktree and local branch removed (resume from origin/${branch}). return to the original checkout: cd ${root}`);
     } else console.error(`done: worktree removed; local ${branch} kept (differs from origin/${branch}). return to the original checkout: cd ${root}`);
   } else console.error("done: worktree and local branch kept (not under .worktree)");
+  syncProtected(root, branch);
 }
 
 // 起点ブランチ上での「上位ブランチの取り込み」の状態を調べる（guard の例外判定用）

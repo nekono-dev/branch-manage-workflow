@@ -18,6 +18,7 @@ A workspace (worktree) is a separate working folder, prepared per branch, alongs
    - Pushes all accumulated commits at once.
    - For kinds that need a PR (see the table below), creates a PR to its PR target.
    - Deletes the workspace and the local branch. Everything is already pushed, so the content stays on the remote.
+   - Fast-forwards your local protected branches to the latest remote state (`start` does this too). If one cannot be fast-forwarded, it only prints a warning and leaves it unchanged.
 4. **Continue**: run `start` again. Work resumes from the remote branch.
 
 To pause work, run `git push -u origin <branch>` inside the workspace. To resume, run `start` with the same branch name.

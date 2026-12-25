@@ -32,7 +32,7 @@ Once the requested change is complete and verified, run `finish` **before ending
 3. `node .branch-manage-workflow/bmw.mjs finish <branch>`
 4. Report every PR URL (or the pushed branch if there is no PR).
 
-`finish` pushes, opens the PR if required, and removes the worktree. Do not run `git push`, `gh pr create`, or `git worktree remove` yourself.
+`finish` pushes, opens the PR if required, removes the worktree, and fast-forwards local protected branches (`start` does too). `warning: local <branch> not updated` is not a failure: report it, do not fix it yourself. Do not run `git push`, `gh pr create`, or `git worktree remove` yourself.
 Add `--pr` when a PR is optional and wanted.
 If `start` returned a path outside `.worktree/`, run `finish` with no name inside it.
 
