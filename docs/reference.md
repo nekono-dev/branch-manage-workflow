@@ -8,7 +8,7 @@
 npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジトリ] [--template <雛形>] [--setup <プリセット>] [--no-allow-finish]
 ```
 
-導入先を省略した場合は、現在のリポジトリに導入する。`--template` は、`config.json` を新しく作成するときの雛形を指定する（[設定](config.md)。省略時は `gitflow`）。既に `config.json` がある場合は無視する。`--setup` は、依存の導入コマンドのプリセット（`npm`、`pnpm`（beta））を `config.json` の `setup` に書き込む。既に `config.json` がある場合も、`setup` がなければ追記し、あれば変更しない（[設定](config.md)の 3.1 節）。`--no-allow-finish` を指定すると、下表の許可ルールを追加しない（追加済みのルールは削除しない）。配置するものは次のとおりである。
+導入先を省略した場合は、現在のリポジトリに導入する。`--template` は、`config.json` を新しく作成するときの雛形を指定する（[設定](config.md)。省略時は `oneflow`）。既に `config.json` がある場合は無視する。`--setup` は、依存の導入コマンドのプリセット（`npm`、`pnpm`（beta））を `config.json` の `setup` に書き込む。既に `config.json` がある場合も、`setup` がなければ追記し、あれば変更しない（[設定](config.md)の 3.1 節）。`--no-allow-finish` を指定すると、下表の許可ルールを追加しない（追加済みのルールは削除しない）。配置するものは次のとおりである。
 
 | 配置先 | 内容 |
 |---|---|

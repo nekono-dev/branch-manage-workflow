@@ -121,10 +121,20 @@ test("install は finish の許可ルールを Claude Code の設定に追加し
   assert.deepEqual(conf.permissions.allow, ["Bash(node .branch-manage-workflow/bmw.mjs finish:*)"]);
 });
 
-test("install の既定は gitflow の雛形で、develop が無ければ作り方を案内する", () => {
+test("install の既定は oneflow の雛形で、develop の案内は出さない", () => {
   const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
   const r = spawnSync("node", [BMW, "install", repo], { encoding: "utf8" });
+  assert.match(r.stdout, /created \(template: oneflow\)/);
+  assert.doesNotMatch(r.stderr, /does not exist/);
+  const conf = JSON.parse(readFileSync(path.join(repo, ".branch-manage-workflow/config.json"), "utf8"));
+  assert.deepEqual(Object.keys(conf.branches), ["main", "feature/*"]);
+});
+
+test("install --template gitflow は、develop が無ければ作り方を案内する", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "bmw-i-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  const r = spawnSync("node", [BMW, "install", repo, "--template", "gitflow"], { encoding: "utf8" });
   assert.match(r.stdout, /created \(template: gitflow\)/);
   assert.match(r.stderr, /branch develop does not exist/);
   const conf = JSON.parse(readFileSync(path.join(repo, ".branch-manage-workflow/config.json"), "utf8"));

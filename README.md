@@ -6,7 +6,7 @@ branch-manage-workflow は、この決まりを仕組みとして強制するツ
 
 ## 1. 概要
 
-使うブランチの構成は、導入時に雛形から選ぶ。標準は gitflow である。`main` はリリース済みの内容を置くブランチ、`develop` は次のリリースに向けて変更を集めるブランチで、どちらも直接は変更しない。通常の作業は `develop` から切った `feature/*` ブランチで行い、PR で `develop` に取り込む。`release/*` と `hotfix/*` は、`main` と `develop` の両方に PR を作成する。`main` だけで運用する構成も選べる（[設定](docs/config.md)）。
+使うブランチの構成は、導入時に雛形から選ぶ。標準は oneflow である。長期間維持するブランチは `main` だけで、直接は変更しない。作業は `main` から切った `feature/*` ブランチで行い、PR で `main` に取り込む。次のリリースに向けて変更を集める `develop` を併用する構成（gitflow）なども選べる（[設定](docs/config.md)）。
 
 作業フォルダは、リポジトリ内の `.worktree/` に別途作成される（git の worktree 機能を使う）。手元のファイルには触れないため、利用者が編集している間も、エージェントは並行して作業できる。
 
@@ -35,7 +35,7 @@ npm を使うリポジトリでは、`--setup npm` を付けると、作業フ�
 
 | オプション | 内容 |
 |---|---|
-| `--template <雛形>` | ブランチ構成の雛形。`gitflow`（標準）、`oneflow`、`cgflow` から選ぶ |
+| `--template <雛形>` | ブランチ構成の雛形。`oneflow`（標準）、`gitflow`、`cgflow` から選ぶ |
 | `--setup <プリセット>` | 作業フォルダの作成後に実行する依存の導入コマンドを `config.json` に書き込む。`npm` または `pnpm`（beta）。省略時は書き込まない（[設定](docs/config.md)の 3.1 節） |
 | `--no-allow-finish` | Claude Code の許可ルール（2.4 節）を追加しない |
 
@@ -49,7 +49,7 @@ git commit -m "branch-manage-workflow を導入"
 git push
 ```
 
-gitflow を選んだ場合は、続けて `develop` を作成する（既にある場合は、上の変更を `develop` にも取り込む）。
+`--template gitflow` を指定した場合は、続けて `develop` を作成する（既にある場合は、上の変更を `develop` にも取り込む）。
 
 ```sh
 git branch develop main
