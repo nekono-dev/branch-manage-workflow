@@ -50,6 +50,9 @@ export const SETUP_PRESETS = {
 /** 直接コミット型か（保護されておらず、finish で PR が必須でない。例: release/*） */
 export const isDirectType = (e) => !e.protected && e.pr !== "required";
 
+/** start --on で、同じ種類の別の作業ブランチの上に重ねられるか（PR が必須で、宛先が1つのパターン） */
+export const isStackable = (e) => e.pattern && !e.protected && e.pr === "required" && (e.nested || e.target.length === 1);
+
 /** ブランチ名に該当する設定を返す（固定名を優先し、次にパターン）。なければ null */
 export function resolveBranch(cfg, name) {
   if (typeof name !== "string" || !name) return null;

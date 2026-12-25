@@ -286,3 +286,8 @@ test("本リポジトリ内では、行き先が分かればその場所のブ�
   assert.ok(at("cd /work/repo/.worktree/none; git commit -m x", "/work/repo"));
   assert.ok(at("(cd /work/repo/.worktree/x && ls); git commit -m x", "/work/repo"));
 });
+
+test("保護ブランチへの push の拒否理由には、現在のブランチではなく宛先を出す", () => {
+  assert.equal(judge("git push origin HEAD:main", "dev/x", CFG), "git push to protected branch main");
+  assert.equal(judge("git push", "develop", CFG), "git push to protected branch develop");
+});

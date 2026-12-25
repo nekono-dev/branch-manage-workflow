@@ -6,7 +6,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, re
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { denyMessage, judge } from "./guard.mjs";
-import { DEFAULT_MANUAL_FILE, DEFAULT_TEMPLATE, SETUP_PRESETS, TEMPLATES, loadConfig, nestedNameRule, parentCandidates, resolveBranch } from "./config.mjs";
+import { DEFAULT_MANUAL_FILE, DEFAULT_TEMPLATE, SETUP_PRESETS, TEMPLATES, isStackable, loadConfig, nestedNameRule, parentCandidates, resolveBranch } from "./config.mjs";
 import { addHook, addPermission } from "./install.mjs";
 import { LANGS, manual, manualFiles } from "./manual.mjs";
 
@@ -105,14 +105,53 @@ function parentOf(entry, branch) {
   return found[0];
 }
 
+// 別の作業ブランチの上に重ねたブランチ（start --on）の記録。base は土台のブランチ、tip は土台のコミットのうち取り込み済みの先端。
+// finish は手元のブランチを消し、branch.<名前> の設定も一緒に消えるので、専用の項目に置く
+const gitOk = (args, cwd) => spawnSync("git", args, { cwd, stdio: "ignore" }).status === 0;
+const gitOut = (args, cwd) => {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : "";
+};
+const isAncestor = (a, b, cwd) => gitOk(["merge-base", "--is-ancestor", a, b], cwd);
+const stackSection = (branch) => `bmw-stack.${branch}`;
+function readStack(branch, cwd) {
+  const base = gitOut(["config", "--get", `${stackSection(branch)}.base`], cwd);
+  return base ? { base, tip: gitOut(["config", "--get", `${stackSection(branch)}.tip`], cwd) } : null;
+}
+function writeStack(branch, { base, tip }, cwd) {
+  run("git", ["config", `${stackSection(branch)}.base`, base], { cwd });
+  run("git", ["config", `${stackSection(branch)}.tip`, tip], { cwd });
+}
+const clearStack = (branch, cwd) => gitOk(["config", "--remove-section", stackSection(branch)], cwd);
+
+// 土台にするブランチを確かめて取得する。リモートの最新から切るので、手元だけのコミットがあれば止める
+function fetchStackBase(base, cwd) {
+  const ls = spawnSync("git", ["ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${base}`], { cwd, encoding: "utf8" });
+  if (ls.status === 2) die(`origin has no ${base}; finish ${base} first, or cut from the parent (without --on) if it was merged`);
+  if (ls.status !== 0) die(`cannot reach origin to look up ${base}; ${(ls.stderr || "").trim()}`);
+  if (!gitOk(["fetch", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`], cwd)) die(`failed to fetch origin/${base}`);
+  const own = gitOut(["rev-list", "--count", `refs/remotes/origin/${base}..refs/heads/${base}`], cwd);
+  if (Number(own) > 0) die(`local ${base} has ${own} unpushed commit(s); finish ${base} first`);
+}
+
 // 作業場所を用意する: ブランチがあれば開き（再開）、なければ親から新規に切る。出力は created / resumed
 function start(args) {
   const root = gitRoot();
   if (args.some((a) => a === "--base" || a === "--from")) die(`${args.find((a) => a.startsWith("--"))} was removed; pass the full branch name instead (e.g. dev/foo, release/v1)`);
-  const [name] = args;
-  if (!name) die("usage: bmw start <name|branch>");
+  const onAt = args.indexOf("--on");
+  const onArg = onAt < 0 ? null : args[onAt + 1];
+  if (onAt >= 0 && (!onArg || onArg.startsWith("--"))) die("--on requires a branch");
+  const [name] = onAt < 0 ? args : args.filter((_, i) => i !== onAt && i !== onAt + 1);
+  if (!name) die("usage: bmw start <name|branch> [--on <branch>]");
   const branch = branchNameOf(name);
   const entry = resolveBranch(cfg, branch);
+  // 重ねる土台（未マージの作業ブランチ）。同じ種類で、親も同じものに限る
+  const on = onArg && branchNameOf(onArg);
+  if (on) {
+    if (!isStackable(entry)) die(`${entry.key} cannot be stacked with --on (it needs a work-branch pattern with pr: required and a single target)`);
+    if (on === branch || resolveBranch(cfg, on) !== entry) die(`--on takes another ${entry.key} branch, not ${on}`);
+    if (entry.nested && parentOf(entry, on) !== parentOf(entry, branch)) die(`${branch} and ${on} have different parents`);
+  }
   // 保護された固定名は作業場所を開かない。リモートに無いときに親から作り直すことだけを許す
   const fixedProtected = entry.protected && !entry.pattern;
   const dieProtected = () => die(`${branch} is protected; start a branch cut from it (${Object.values(cfg.branches).filter((e) => e.parent === branch).map((e) => e.key).join(", ") || "none configured"})`);
@@ -146,6 +185,11 @@ function start(args) {
   }
   if (remote && !ok(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`])) die(`failed to fetch origin/${branch}`);
   const open = checkedOutAt(branch, root);
+  if (remote || open) {
+    const stack = readStack(branch, root);
+    if (on && stack?.base !== on) die(`${branch} already exists${stack ? ` (stacked on ${stack.base})` : ""}; --on is only for a new branch`);
+    if (stack) console.error(`stacked on: ${stack.base}`);
+  }
   if (open) {
     // すでに開いている: リモートが先行していれば、その位置までローカルを進める（早送り）。分岐や衝突は手作業を求める
     if (remote && !ok(["merge-base", "--is-ancestor", `origin/${branch}`, branch], open)) {
@@ -169,14 +213,17 @@ function start(args) {
   } else {
     // リモートに無い: 親の最新 HEAD から作る。親の設定が無い固定名は作れない
     if (!entry.pattern && !entry.parent) die(`branch ${branch} does not exist and cannot be created (no parent in config.json)`);
-    const parent = parentOf(entry, branch);
-    const base = parentRef(parent);
+    if (on) fetchStackBase(on, root);
+    const parent = on ?? parentOf(entry, branch);
+    const base = on ? `origin/${on}` : parentRef(parent);
     if (hasLocal) {
       // 独自コミットが無ければ残骸なので消して作り直す
       assertNoOwnCommits(parent, base);
       run("git", ["branch", "-D", branch], { cwd: root });
     }
     run("git", ["worktree", "add", "-b", branch, dir, base], { cwd: root });
+    clearStack(branch, root); // 同じ名前を以前に使ったときの記録を残さない
+    if (on) writeStack(branch, { base: on, tip: run("git", ["rev-parse", "HEAD"], { cwd: dir }) }, root);
     // 固定名と保護されたパターン（develop/* など）は他のブランチの切り出し元になるので、すぐ push する
     if (!entry.pattern || entry.protected) run("git", ["push", "-u", "origin", branch], { cwd: dir });
     state = `created from ${parent}`;
@@ -283,6 +330,69 @@ function removeWorktree(dir, root) {
   if (r.status !== 0) keep((r.error?.message ?? r.stderr).trim());
 }
 
+// gh pr list の結果。失敗したときは null
+function listPrs(branch, state, fields, cwd) {
+  const r = spawnSync("gh", ["pr", "list", "--head", branch, "--state", state, "--json", fields], { cwd, encoding: "utf8" });
+  if (r.status !== 0) return null;
+  try {
+    const prs = JSON.parse(r.stdout || "[]");
+    return Array.isArray(prs) ? prs : [];
+  } catch {
+    return [];
+  }
+}
+
+// 重ねたブランチの PR の宛先を決める（重ねていなければ null）。土台の PR がマージ済みなら、そのマージ先へ移る。
+// スカッシュマージなどで土台のコミットがマージ先に無い場合は、差分に混ざるので、push する前に止めて載せ直す手順を出す
+function resolveStack(branch, entry, cwd) {
+  if (!isStackable(entry)) return null;
+  let stack = readStack(branch, cwd);
+  if (!stack) {
+    // 別の端末で重ねたブランチには記録が無いので、既存の PR の宛先から復元する
+    const pr = listPrs(branch, "open", "baseRefName", cwd)?.find((p) => p.baseRefName !== branch && resolveBranch(cfg, p.baseRefName) === entry);
+    if (!pr) return null;
+    stack = { base: pr.baseRefName, tip: "" };
+  }
+  let { base, tip } = stack;
+  const left = []; // マージ済みになった土台
+  while (resolveBranch(cfg, base) === entry) {
+    const prs = listPrs(base, "all", "number,state,baseRefName,headRefOid", cwd);
+    if (!prs) die(`cannot look up the PR of ${base} with gh; nothing was pushed`);
+    const merged = !prs.some((p) => p.state === "OPEN") && prs.find((p) => p.state === "MERGED");
+    if (!merged) {
+      if (!gitOk(["fetch", "origin", `+refs/heads/${base}:refs/remotes/origin/${base}`], cwd))
+        die(`${branch} is stacked on ${base}, but it cannot be fetched from origin and has no merged PR; nothing was pushed. Push ${base}, or to target the parent instead run: git config --remove-section ${stackSection(branch)}`);
+      const fork = gitOut(["merge-base", "HEAD", `origin/${base}`], cwd);
+      // 土台が書き換えられて古いコミットだけが残っている場合は、記録した先端のほうが新しいので保つ
+      if (fork && (!tip || !isAncestor(tip, "HEAD", cwd) || isAncestor(tip, fork, cwd))) tip = fork;
+      break;
+    }
+    const next = merged.baseRefName;
+    if (left.includes(next) || next === base) die(`cannot follow the merged PRs of ${base}; nothing was pushed`);
+    if (!gitOk(["fetch", "origin", `+refs/heads/${next}:refs/remotes/origin/${next}`], cwd)) die(`${base} was merged into ${next}, but origin/${next} cannot be fetched; nothing was pushed`);
+    // 土台のブランチは消えていることがあるので、PR の先端を取得する
+    if (!gitOk(["cat-file", "-e", `${merged.headRefOid}^{commit}`], cwd)) gitOk(["fetch", "origin", `refs/pull/${merged.number}/head`], cwd);
+    const fork = gitOut(["merge-base", "HEAD", merged.headRefOid], cwd);
+    const stale = [tip, fork].filter((c) => c && isAncestor(c, "HEAD", cwd) && !isAncestor(c, `origin/${next}`, cwd));
+    if (stale.length) {
+      const upstream = stale.length > 1 && isAncestor(stale[0], stale[1], cwd) ? stale[1] : stale[0];
+      die(`${base} was merged into ${next}, but ${branch} still contains its commits; nothing was pushed. In ${cwd} run: git rebase --onto origin/${next} ${upstream}\nResolve conflicts and re-test, then run finish again (it updates the remote branch and the PR target).`);
+    }
+    left.push(base);
+    base = next;
+    tip = gitOut(["merge-base", "HEAD", `origin/${next}`], cwd);
+  }
+  return { base, tip, left, stacked: resolveBranch(cfg, base) === entry };
+}
+
+// 重ねたブランチを push する。載せ直した後は履歴が変わるので上書きする。
+// ただし、上書きされる内容が手元のブランチにあったもの（履歴に残っている）の場合に限り、他の人のコミットは消さない
+function pushStacked(branch, cwd) {
+  const old = gitOut(["rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`], cwd);
+  const rewritten = old && !isAncestor(old, "HEAD", cwd) && gitOut(["reflog", "show", "--format=%H", branch], cwd).split("\n").includes(old);
+  run("git", ["push", "-u", ...(rewritten ? [`--force-with-lease=refs/heads/${branch}:${old}`] : []), "origin", branch], { cwd });
+}
+
 // 取り込む: 居るブランチの設定に従う。PR は required なら必ず、optional は --pr のときだけ、none は作らない（push のみ）
 function finish(args) {
   const root = gitRoot();
@@ -302,8 +412,19 @@ function finish(args) {
   const targets = !doPr ? [] : entry.nested ? [parentOf(entry, branch)] : entry.target;
   if (doPr && !targets.length) die(`${entry.key} has no parent to open a PR against`);
   if (run("git", ["status", "--porcelain"], { cwd })) die("uncommitted changes");
-  run("git", ["push", "-u", "origin", branch], { cwd });
-  if (doPr) openPrs(targets, branch, cwd);
+  const stack = doPr ? resolveStack(branch, entry, cwd) : null;
+  if (stack) {
+    pushStacked(branch, cwd);
+    // 土台がマージされたら、土台に向けていた PR の宛先を変える（GitHub が変更済みの場合もある）
+    const prs = listPrs(branch, "open", "number,baseRefName", cwd) ?? [];
+    const old = prs.find((p) => stack.left.includes(p.baseRefName));
+    if (old && !prs.some((p) => p.baseRefName === stack.base)) run("gh", ["pr", "edit", String(old.number), "--base", stack.base], { cwd });
+    openPrs([stack.base], branch, cwd);
+    if (stack.stacked) writeStack(branch, stack, cwd);
+    else clearStack(branch, cwd);
+  } else run("git", ["push", "-u", "origin", branch], { cwd });
+  if (stack) console.error(stack.stacked ? `stacked on: ${stack.base}; merge its PR first` : `no longer stacked: the PR targets ${stack.base}`);
+  else if (doPr) openPrs(targets, branch, cwd);
   else console.error(`pushed: ${branch} (no PR)`);
   // .worktree 配下の作業場所だけ片付ける（メインの作業コピーや他の場所は残す）。
   // 片付けた場合は、push 済み（origin と同じ位置）のローカルブランチも消す。再開は常にリモートから行う

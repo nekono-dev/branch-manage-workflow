@@ -13,6 +13,7 @@ Command: `node .branch-manage-workflow/bmw.mjs` (no `bmw` on PATH). For this wor
 - If the key's `parent` is a pattern (e.g. `develop/*`), name the branch `<prefix><id>/<topic>`, where `<id>` is the `*` part of the parent, any string (`feature/blog/api` is cut from `develop/blog` or `hotfix/blog`). If that parent does not exist, `start` it first (this also pushes it).
 - Never commit on a `protected` branch. Run `finish` on a protected pattern branch (`develop/<id>`) only when the user asks to open its PR.
 - If a protected `<branch>` with a `parent` (e.g. `develop`) is missing on origin, `start <branch>` recreates it from the parent and pushes it. It prints no worktree path; `start` your work branch next.
+- Only if the task needs changes from a work branch that is not merged yet: `start <branch> --on <that branch>` (same key in `branches`, already pushed by `finish`). `finish` then opens the PR against that branch. Otherwise never use `--on`.
 - The last output line is the worktree path.
 - If `start` fails, never edit the original checkout instead. Fix the cause or stop and report.
 - Run `cd <path>` once, as a standalone Bash call. It carries over to later calls.
@@ -21,7 +22,7 @@ Command: `node .branch-manage-workflow/bmw.mjs` (no `bmw` on PATH). For this wor
 - `node_modules` and Python venvs are not copied. A new worktree runs the `setup` commands in `config.json`, so allow `start` a long timeout. On `warning: setup failed`, or with no `setup`, install dependencies yourself if needed.
 
 ## 2. Work
-Test and commit in the worktree. No child branches.
+Test and commit in the worktree. Do not cut child branches yourself.
 
 ## 3. Finish (immediately when the work is done)
 Once the requested change is complete and verified, run `finish` **before ending your reply**. Do not wait for the user to say they are done, and do not ask for permission.
@@ -39,6 +40,7 @@ Skip `finish` only if the work is incomplete (failing tests, need the user's ans
 ## After finish
 - Follow-ups or review fixes: `start` the same branch again, then `finish` again.
 - If its PRs are already merged, use a new branch name.
+- If `finish` says the base branch was merged and prints a `git rebase --onto` command: run it in the worktree, resolve conflicts, re-test, then `finish` again. Do not push it yourself.
 - bmw does not merge; leave merging to the user.
 
 ## If blocked

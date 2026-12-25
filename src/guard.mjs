@@ -247,7 +247,7 @@ export function judge(command, branch, cfg, ctx = {}) {
     if (sub === "push") {
       const noTarget = !args.some((a) => !a.startsWith("-") && a !== "origin"); // git push / git push origin など宛先なし
       const prot = pushTargets(args, cfg, (e) => e.protected);
-      if (prot.length || (onProtected && noTarget)) return `git push to protected branch ${(prot[0]?.key ?? at.branch)}`;
+      if (prot.length || (onProtected && noTarget)) return `git push to protected branch ${(prot[0] ?? at.branch)}`;
       // 直接コミット型（release/* 等）への強制 push は履歴を書き換えるので拒否する
       if (isForce(args) && (pushTargets(args, cfg, isDirectType).length || (noTarget && here && isDirectType(here)))) return `force push to direct branch`;
     }
