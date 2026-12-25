@@ -169,6 +169,7 @@ ${startLine}
    - 溜めたコミットをまとめて push します。
    - PR が必要な種類（下の表を参照）は、PR の宛先への PR を作ります。
    - 作業場所とローカルのブランチを削除します。push 済みなので、内容はリモートに残ります。
+   - 手元の保護ブランチを、リモートの最新まで進めます（\`start\` でも行います）。進められない場合は、警告だけを表示して変更しません。
 4. **続きをする**: もう一度 \`start\` を実行します。リモートのブランチから再開します。
 
 作業を中断するときは、作業場所の中で \`git push -u origin <ブランチ>\` を実行します。再開するときは、同じブランチ名で \`start\` を実行します。
@@ -286,6 +287,7 @@ ${startLine}
    - Pushes all accumulated commits at once.
    - For kinds that need a PR (see the table below), creates a PR to its PR target.
    - Deletes the workspace and the local branch. Everything is already pushed, so the content stays on the remote.
+   - Fast-forwards your local protected branches to the latest remote state (\`start\` does this too). If one cannot be fast-forwarded, it only prints a warning and leaves it unchanged.
 4. **Continue**: run \`start\` again. Work resumes from the remote branch.
 
 To pause work, run \`git push -u origin <branch>\` inside the workspace. To resume, run \`start\` with the same branch name.

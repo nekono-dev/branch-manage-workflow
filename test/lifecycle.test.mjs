@@ -439,3 +439,68 @@ test("hook: 行き先の作業フォルダや元のフォルダのブランチ�
   assert.match(hook(`cd ${repo} && git commit -m x`, dir), /protected branch main/);
   assert.match(hook(`git -C ${repo} commit -m x`, dir), /protected branch main/);
 });
+
+// 保護ブランチの main（開いている）と develop（開いていない）を手元に持つ構成
+function setupSync() {
+  const env = setup({ default: "dev/*", branches: { main: { protected: true }, develop: { parent: "main", protected: true }, "dev/*": { parent: "develop", pr: "none" } } });
+  git(env.repo, "branch", "develop");
+  git(env.repo, "push", "-q", "origin", "develop");
+  const same = (b) => git(env.repo, "rev-parse", b) === git(env.origin, "rev-parse", b);
+  return { ...env, same };
+}
+
+test("finish: 片付けた後に、手元の保護ブランチを開いているものも含めて最新にする", () => {
+  const { repo, origin, bmw, same } = setupSync();
+  const dir = bmw("start", "foo").stdout.trim();
+  pushFromElsewhere(origin, "main", "m.txt");
+  pushFromElsewhere(origin, "develop", "d.txt");
+  writeFileSync(path.join(repo, "memo.txt"), "編集中"); // 衝突しない手元のファイルは妨げにならず、残る
+  // 作業フォルダの中から実行しても、削除後の処理が動くこと
+  const f = spawnSync("node", [path.join(repo, ".branch-manage-workflow/bmw.mjs"), "finish"], { cwd: dir, encoding: "utf8", env: GIT_ENV });
+  assert.equal(f.status, 0, f.stderr);
+  assert.match(f.stderr, /done: worktree and local branch removed[\s\S]*updated: local develop[\s\S]*updated: local main/);
+  assert.ok(!existsSync(dir));
+  assert.ok(same("main") && same("develop"));
+  assert.ok(existsSync(path.join(repo, "m.txt")) && existsSync(path.join(repo, "memo.txt")));
+  assert.equal(git(repo, "status", "--porcelain"), "?? memo.txt");
+});
+
+test("start: 手元の保護ブランチを最新にし、最終行は作業フォルダのパスのまま", () => {
+  const { repo, origin, bmw, same } = setupSync();
+  pushFromElsewhere(origin, "main", "m.txt");
+  pushFromElsewhere(origin, "develop", "d.txt");
+  const r = bmw("start", "foo");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), path.join(repo, ".worktree/dev-foo"));
+  assert.ok(same("main") && same("develop"));
+  assert.doesNotMatch(bmw("start", "foo").stderr, /updated:|warning:/); // 最新なら何も言わない
+});
+
+test("finish: 進められない保護ブランチは変更せず、警告だけ出して成功する", () => {
+  const { repo, origin, bmw } = setupSync();
+  bmw("start", "foo");
+  pushFromElsewhere(origin, "main", "m.txt");
+  pushFromElsewhere(origin, "develop", "d.txt");
+  writeFileSync(path.join(repo, "m.txt"), "編集中"); // main の更新と衝突する
+  const own = git(repo, "-c", "user.name=t", "-c", "user.email=t@x", "commit-tree", "-p", "develop", "-m", "own", "develop^{tree}");
+  git(repo, "branch", "-f", "develop", own); // develop に手元だけのコミット
+  const main = git(repo, "rev-parse", "main");
+  const f = bmw("finish", "foo");
+  assert.equal(f.status, 0, f.stderr);
+  assert.match(f.stderr, /warning: local develop not updated: it has commits not in origin\/develop/);
+  assert.match(f.stderr, /warning: local main not updated: [\s\S]*m\.txt/);
+  assert.equal(git(repo, "rev-parse", "main"), main);
+  assert.equal(git(repo, "rev-parse", "develop"), own);
+  assert.equal(readFileSync(path.join(repo, "m.txt"), "utf8"), "編集中");
+});
+
+test("finish: リモートに無い保護ブランチが手元にあっても、他のブランチは最新にする", () => {
+  const { origin, bmw, same } = setupSync();
+  bmw("start", "foo");
+  git(origin, "branch", "-D", "develop");
+  pushFromElsewhere(origin, "main", "m.txt");
+  const f = bmw("finish", "foo");
+  assert.equal(f.status, 0, f.stderr);
+  assert.ok(same("main"));
+  assert.doesNotMatch(f.stderr, /warning:/);
+});
