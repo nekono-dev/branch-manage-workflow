@@ -397,6 +397,18 @@ function hook() {
   }));
 }
 
+// SessionStart フック（Codex 用）: 手順書を読むよう案内する。
+// モデルによっては SKILL の説明文だけでは読みに行かず、元の作業コピーを直接編集してしまうため
+// 「質問だけなら不要」とは書かない（ファイルを読まずに答える原因になった）
+function context() {
+  console.log(JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "SessionStart",
+      additionalContext: "Before changing any file in this repo, read and follow the `bmw-workflow` skill (.agents/skills/bmw-workflow/SKILL.md). To continue earlier work on a branch, `start` that same branch.",
+    },
+  }));
+}
+
 // エージェント向け SKILL。クライアントごとにシェルの作業フォルダの扱いが違うため文面を分け、それぞれが読む場所へ置く
 const SKILLS = [
   { src: "skills/claude/SKILL.md", dest: ".claude/skills/bmw-workflow/SKILL.md" },
@@ -507,6 +519,13 @@ function install(args) {
       console.log(`${f}: skipped (${e.message})`);
     }
   }
+  // 案内を出すだけなので、node が無くても起動は妨げない（PreToolUse 側が理由を出して止める）
+  const contextCommand = `command -v node >/dev/null 2>&1 || exit 0; node "$(git rev-parse --show-toplevel)/${DIR}/bmw.mjs" context`;
+  try {
+    console.log(`.codex/hooks.json SessionStart: ${addHook(path.join(root, ".codex/hooks.json"), contextCommand, null, "SessionStart")}`);
+  } catch (e) {
+    console.log(`.codex/hooks.json SessionStart: skipped (${e.message})`);
+  }
   // Claude Code の自動判定に finish（push と PR 作成）が止められないよう、許可ルールを足す
   if (!allowFinish) console.log(".claude/settings.json permissions: skipped (--no-allow-finish)");
   else try {
@@ -519,7 +538,7 @@ function install(args) {
   } catch {
     console.error("warning: gh (GitHub CLI) not found; `finish` needs it to create PRs");
   }
-  console.error(`note: commit ${DIR}/, the hook settings and the skills so worktrees contain them. Codex requires trusting the hook manually.`);
+  console.error(`note: commit ${DIR}/, the hook settings and the skills so worktrees contain them. Codex requires trusting the hooks manually.`);
 }
 
 // 運用マニュアルを出力する。--lang ja|en で1言語だけ、省略すると日本語・英語の両方。
@@ -550,6 +569,7 @@ const [cmd] = process.argv.slice(2);
 if (cmd === "start") start(process.argv.slice(3));
 else if (cmd === "finish") finish(process.argv.slice(3));
 else if (cmd === "hook") hook();
+else if (cmd === "context") context();
 else if (cmd === "install") install(process.argv.slice(3));
 else if (cmd === "manual") manualCmd(process.argv.slice(3));
-else die("usage: bmw <start|finish|hook|install|manual> [name] [--pr|--no-pr]");
+else die("usage: bmw <start|finish|hook|context|install|manual> [name] [--pr|--no-pr]");

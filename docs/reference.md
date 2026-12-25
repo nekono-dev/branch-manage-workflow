@@ -14,6 +14,7 @@ npx -y github:nekono-dev/branch-manage-workflow install [導入先リポジト�
 |---|---|
 | `.branch-manage-workflow/` | ツール本体と `config.json`（`config.json` は上書きしない（`--setup` による追記を除く）） |
 | `.claude/settings.json`、`.codex/hooks.json` | コマンドの実行前に割り込むフック。既存の設定は保持して追加する |
+| `.codex/hooks.json` の `SessionStart` | 起動時に、変更の前に手順書を読むよう案内するフック。Codex はモデルによって手順書を読まずに編集を始めるため、Codex にのみ追加する |
 | `.claude/settings.json` の `permissions.allow` | `finish` を確認なしで実行する許可ルール。既存のルールは保持して追加する |
 | `.claude/skills/bmw-workflow/`、`.agents/skills/bmw-workflow/` | エージェント向けの手順書 |
 | `docs/branch-rule.md`、`docs/branch-rule_ja.md` | 設定から生成する運用マニュアル（設定が不正な場合は生成しない） |
